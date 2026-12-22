@@ -9,6 +9,7 @@
 //! - [`mix`]: mixer and decimating FIR filter for complex baseband (compile-time low-pass design).
 //! - [`fir`]: decimating FIR filter for real signals.
 //! - [`goertzel`]: single-frequency power over a block (tone detection).
+//! - [`gauss`]: the Gaussian bit pulse of GMSK and GFSK (BT 0.5).
 //! - [`cw`]: keyed-tone Morse (MCW) decoder, tone and speed found by themselves.
 //! - [`crc`]: CRC-16/X.25 (the AX.25 and HDLC frame check).
 //! - [`arm`]: the Cortex-M4 DSP instructions behind the packed FFT and mixer filter, and a cycle counter.
@@ -29,6 +30,7 @@ pub mod crc;
 pub mod cw;
 pub mod fft;
 pub mod fir;
+pub mod gauss;
 pub mod goertzel;
 pub mod log;
 pub mod mix;

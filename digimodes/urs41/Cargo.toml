@@ -1,0 +1,20 @@
+[package]
+name = "urs41"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+readme = "README.md"
+repository.workspace = true
+description = "Vaisala RS41 radiosonde frames for microcontrollers: 4800-baud GFSK receiver and modulator, Reed-Solomon correction, telemetry; no_std, no alloc"
+keywords = ["radiosonde", "rs41", "sonde", "ham-radio", "no-std"]
+categories = ["embedded", "no-std"]
+
+[dependencies]
+udsp = { path = "../udsp", version = "0.1" } # the Gaussian bit pulse
+ufx25 = { path = "../ufx25", version = "0.1" } # its GF(256) tables: the same field
+
+[dev-dependencies]
+ferrite-fuzzkit.workspace = true # testdata_file, hex and the fuzz runner
+
+[lints]
+workspace = true

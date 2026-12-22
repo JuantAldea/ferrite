@@ -24,7 +24,7 @@
 //! - **2-level FSK** (`fsk BAUD [rc]`, [`Nrz`], TERM-33.17): PRBS9 bits as NRZ at any BAUD from [`BAUD_MIN`] to
 //!   [`BAUD_MAX`], +-3 kHz ([`FSK2_DEV_HZ`]); hard edges, or with `rc` each edge a half cosine one bit long (a
 //!   raised-cosine transition centred on the bit boundary: the bit centres still reach the full level).
-//! - **GMSK** (`gmsk BAUD`, TERM-33.17): the same bits through a Gaussian of BT 0.5 ([`GAUSS`]), at h 0.5 (deviation
+//! - **GMSK** (`gmsk BAUD`, TERM-33.17): the same bits through a Gaussian of BT 0.5 ([`gauss`]), at h 0.5 (deviation
 //!   BAUD / 4: 1.2 kHz at 4800).
 //! - **G3RUH** (`g3ruh`, TERM-33.17): 9600 Bd packet's line signal: the PRBS9 bits through G3RUH's scrambler
 //!   ([`Scrambler`], x^17 + x^12 + 1), raised-cosine edges as `fsk rc`, +-3 kHz.
@@ -41,6 +41,7 @@ use crate::audio::{AFSK_AMP, DAC_HZ};
 pub use crate::txeq::Eq;
 /// The TX audio set-ups, shared with the APRS burst (every build): [`crate::txfilters::Filters`].
 pub use crate::txfilters::Filters;
+use udsp::gauss;
 use udsp::trig::{ccos, cos_sin_phase, csin, phase_step};
 
 /// The DAC's rate the signals are made at (48 kHz).
@@ -632,54 +633,9 @@ pub enum Shape {
     Hard,
     /// A half cosine one bit long, centred on the boundary.
     RaisedCosine,
-    /// GMSK's Gaussian, BT 0.5 ([`GAUSS`]).
+    /// GMSK's Gaussian, BT 0.5 ([`gauss`]).
     Gauss,
 }
-
-/// GMSK's BT.
-pub const GAUSS_BT: f64 = 0.5;
-/// [`GAUSS`]'s points a bit; it spans 3 bits (the pulse of one bit, from 1.5 bits before its centre to 1.5 after).
-pub const GAUSS_RES: usize = 64;
-const GAUSS_LEN: usize = 3 * GAUSS_RES + 1;
-
-/// erf, for the table (a series to |x| 4.5; beyond, 1 to within 2e-10).
-const fn cerf(x: f64) -> f64 {
-    if x > 4.5 {
-        return 1.0;
-    }
-    if x < -4.5 {
-        return -1.0;
-    }
-    // 2 / sqrt(pi) * sum (-1)^n x^(2n+1) / (n! (2n+1))
-    let mut term = x; // (-1)^n x^(2n+1) / n!
-    let mut sum = x;
-    let mut n = 1;
-    while n < 120 {
-        term = -term * x * x / n as f64;
-        sum += term / (2 * n + 1) as f64;
-        n += 1;
-    }
-    sum * core::f64::consts::FRAC_2_SQRT_PI
-}
-
-const fn gauss_table() -> [i16; GAUSS_LEN] {
-    // A bit's frequency pulse: a unit rectangle one bit wide through a Gaussian of BT: 0.5 (erf((u + 1/2) / s) -
-    // erf((u - 1/2) / s)), s = sqrt(2) sigma = sqrt(2 ln 2) / (2 pi BT), u in bits from the bit's centre.
-    let s = 1.177_410_022_515_474_7 / (2.0 * core::f64::consts::PI * GAUSS_BT);
-    let mut t = [0i16; GAUSS_LEN];
-    let mut j = 0;
-    while j < GAUSS_LEN {
-        let u = j as f64 / GAUSS_RES as f64 - 1.5;
-        let p = 0.5 * (cerf((u + 0.5) / s) - cerf((u - 0.5) / s));
-        t[j] = (p * 32767.0 + 0.5) as i16;
-        j += 1;
-    }
-    t
-}
-
-/// GMSK's bit pulse, Q15 (32767 for a long run of one bit), from 1.5 bits before the bit's centre to 1.5 after,
-/// [`GAUSS_RES`] points a bit. A `static`: read per sample by the DSP task (fast flash).
-pub static GAUSS: [i16; GAUSS_LEN] = gauss_table();
 
 /// `fsk`, `gmsk` and `g3ruh`: NRZ bits at any baud, a sample at a time.
 #[derive(Clone, Copy, Debug)]
@@ -725,16 +681,7 @@ impl Nrz {
                 let c = self.cur as i32;
                 ((c + o) * 32767 + (c - o) * s) / 2
             }
-            Shape::Gauss => {
-                // The pulses of the bit after, this bit and the bit before, each at its offset in the table.
-                let i = (frac >> 26) as usize; // GAUSS_RES = 64 points a bit
-                let f = ((frac >> 10) & 0xFFFF) as i32;
-                let at = |k: usize| {
-                    let (a, b) = (GAUSS[k] as i32, GAUSS[k + 1] as i32);
-                    a + (((b - a) * f) >> 16)
-                };
-                self.next as i32 * at(i) + self.cur as i32 * at(i + GAUSS_RES) + self.prev as i32 * at(i + 2 * GAUSS_RES)
-            }
+            Shape::Gauss => gauss::level(self.prev, self.cur, self.next, frac),
         }
     }
 
@@ -1143,19 +1090,10 @@ mod tests {
         assert_eq!(Arm::new(Signal::Fsk).baud, 1200);
     }
 
-    /// TERM-33.17 `gmsk BAUD`: the Gaussian bit pulse (BT 0.5) is symmetric, sums to one over its shifts (a run of
-    /// one bit at the full level), and peaks under one; the signal mid-bit has PRBS9's sign, a 1 negative at the
-    /// DAC; the deviation is BAUD / 4 (h 0.5) at 100 %: a 0101 run peaks lower than a long run (the Gaussian's ISI).
+    /// TERM-33.17 `gmsk BAUD` (the pulse itself is tested in `udsp::gauss`): the signal mid-bit has PRBS9's sign, a 1
+    /// negative at the DAC; the deviation is BAUD / 4 (h 0.5) at 100 %: a 0101 run peaks lower than a long run (the Gaussian's ISI).
     #[test]
     fn gmsk_bits() {
-        for j in 0..GAUSS.len() {
-            assert_eq!(GAUSS[j], GAUSS[GAUSS.len() - 1 - j]);
-        }
-        for i in 0..GAUSS_RES {
-            let sum: i32 = (0..3).map(|d| GAUSS[i + d * GAUSS_RES] as i32).sum();
-            assert!((sum - 32767).abs() <= 3, "offset {i}: {sum}");
-        }
-        assert!(GAUSS[0] < 10 && GAUSS[GAUSS_RES * 3 / 2] < 32767 && GAUSS[GAUSS_RES * 3 / 2] > 25000);
         for baud in [1200u16, 2400, 4800, 9600] {
             let a = Arm { baud, ..Arm::new(Signal::Gmsk) };
             let Some(Gen::Nrz(mut g)) = Gen::from_arm(&a) else { panic!() };

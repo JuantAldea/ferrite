@@ -11,6 +11,7 @@ Integer DSP building blocks for microcontrollers, shared by the decoders in
 | `mix` | Mixer and decimating FIR filter: shift a band to 0 Hz and lower the rate; `lowpass` designs the filter at compile time | delay line: `L` complex samples |
 | `fir` | Decimating FIR filter for real signals | delay line: `L` samples |
 | `goertzel` | Power at one frequency over a block, as a share of the block's energy (tone detection) | 12 B per frequency |
+| `gauss` | The Gaussian bit pulse of GMSK and GFSK (BT 0.5) and the level of NRZ bits through it | 386 B flash |
 | `arm` | The Cortex-M4 DSP instructions behind the packed kernels (SMUSD, SMUADX, SMLAD), and `cycles()`, a DWT cycle counter for timing a kernel on the target | none |
 
 ## On a Cortex-M4/M7
