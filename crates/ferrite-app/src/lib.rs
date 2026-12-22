@@ -2267,6 +2267,10 @@ impl App {
         {
             return self.lpm_refuse();
         }
+        // A build without satellites: MENU 0 3 6 is greyed, and the tool open at power off (BOOT-19) may still be it
+        if matches!(dest, Dest::Satellites) && !self.sat_data().usable() {
+            return self.show_toast(b"Satellites", screens::groups::NO_SAT_WHY.as_bytes(), false);
+        }
         // PIN-5: channel-only mode has no MENU 0 and no editing
         if matches!(dest, Dest::Advanced | Dest::Group(_) | Dest::Sub(..) | Dest::ChannelEdit | Dest::SaveChannel | Dest::AddRepeater | Dest::Quick)
             && self.chan_only_refuse()

@@ -22,6 +22,11 @@
 #                              # RM-08's 944 KB, so it carries the cable log only (6.8 KB spare, Dec 8, 2026)
 #   tools/mkbinx.sh tx-ui      # target/ferrite-rm08-txui.binX: the screen test build: tx with the screen's readback for
 #                              # tools/camera.py and tools/uitest.py, never able to transmit (dry only, TX-48)
+#   tools/mkbinx.sh tx sonde no-sat   # target/ferrite-rm08-tx-sonde-no-sat.binX: any Ferrite build with the
+#                              # radiosondes (`sonde`: MENU 0 4 9, digimodes/urs41), without satellite mode (`no-sat`:
+#                              # MENU 0 3 6 greyed, 1.6 KB of RAM and 7.5 KB of flash back, 4 KB of it fast), or both.
+#                              # The transmit build has room for the radiosondes with satellite mode too, but only
+#                              # some 500 bytes of the fast flash's budget are left then (Dec 30, 2026)
 #   just image receive rm08    # the same through just (`just image bringup rm08`, `just image reader rm08`)
 #
 # Every RM-08 build writes the SPI flash only inside ferrite_core::layout::WRITABLE (the RT-950 Pro's layout 3; the
@@ -41,7 +46,18 @@ name=ferrite-rm08
 # The RM-08's app builds leave out the vt100 pages (the terminal's full-screen UI; decided Dec 8, 2026, to win back
 # flash: about 11.5 KB). The line terminal, the link, KISS and the screen mirror stay, and the line commands are in
 # (decided Dec 9, 2026: the terminal's `bt` and the rest, in every RM-08 build).
-rm08="radio-rm08,sat-predict,line-cmds --no-default-features"
+sat=sat-predict, sonde= suffix=
+n=0
+for v in "$@"; do # the variants after the build, as mkbtf.sh's
+    n=$((n + 1))
+    [ $n -gt 1 ] || continue
+    case "$v" in
+        sonde) sonde=,sonde suffix="$suffix-sonde" ;;
+        no-sat) sat= suffix="$suffix-no-sat" ;;
+        *) echo "unknown variant: $v" >&2; exit 2 ;;
+    esac
+done
+rm08="radio-rm08,${sat}line-cmds$sonde --no-default-features"
 build="fw --features $rm08"
 elf=target/thumbv7em-none-eabihf/release/ferrite
 # The highest address the packed image may reach (0: any): the reader stays inside the stock app's own bytes.
@@ -56,8 +72,12 @@ case "$1" in
     tx) name=ferrite-rm08-tx build="fw --features tx,$rm08" ;;
     tx-bench) name=ferrite-rm08-txbench build="fw --features tx,cable-log,$rm08" ;;
     tx-ui) name=ferrite-rm08-txui build="fw --features tx,screen-test,$rm08" ;;
-    *) echo "usage: $0 [receive | bringup | tx | tx-bench | tx-ui | reader | restorer]" >&2; exit 2 ;;
+    *) echo "usage: $0 [receive | bringup | tx | tx-bench | tx-ui | reader | restorer] [sonde | no-sat]" >&2; exit 2 ;;
 esac
+if [ -n "$suffix" ]; then
+    case "$1" in reader|restorer) echo "the reader and the restorer have no variants" >&2; exit 2 ;; esac
+    name="$name$suffix"
+fi
 cargo $build
 bin=$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/host: //p')/bin
 if [ "$1" = reader ] || [ "$1" = restorer ]; then
@@ -67,7 +87,8 @@ if [ "$1" = reader ] || [ "$1" = restorer ]; then
 else
     check=$(python3 tools/slowcheck.py "$elf") || { echo "$check"; exit 1; }
     echo "$check" | tail -1
-    check=$(python3 tools/stackcheck.py "$elf" 2>&1) || { echo "$check"; exit 1; }
+    # with the radiosondes also the interrupt levels' sum, as mkbtf.sh's (Dec 30, 2026: 6.6 KB to spare)
+    check=$(python3 tools/stackcheck.py ${sonde:+--nested} "$elf" 2>&1) || { echo "$check"; exit 1; }
     echo "$check" | tail -1
 fi
 "$bin/llvm-objcopy" -O binary "$elf" "target/$name.bin"

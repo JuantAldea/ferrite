@@ -136,6 +136,47 @@ fn dry_tx_reasons_fit() {
     }
 }
 
+/// UI-RULES 2: a build without satellite passes (`tools/mkbtf.sh tx no-sat`) shows 0 3 6 greyed with why, never
+/// hidden, so SSTV and ACARS keep their numbers. OK and its digit open nothing, nor does a power on with satellite
+/// mode as the tool to resume (BOOT-19). A build with them is as it always was.
+#[test]
+fn satellites_greyed_without_passes() {
+    use ferrite_core::sat::track::{NoTracks, Tracks};
+    let why = groups::NO_SAT_WHY;
+    let group = |row| Screen::Group(Group { g: 3, sub: 0, row });
+    let mut t = T::ready();
+    assert_eq!(groups::greyed(&t.app, &[3, 6]), None);
+    let sats = crate::sat::SimSats::new(crate::sat::sample());
+    t.app.sat_attach(std::boxed::Box::leak(std::boxed::Box::new(Tracks::new(sats, NoTracks))));
+    assert_eq!(groups::greyed(&t.app, &[3, 6]), Some(why), "satellites stored, no way to list a pass");
+    // picked: why on the help line; OK says it in the toast
+    t.app.screen = group(5);
+    t.draw();
+    t.shows("Satellites");
+    t.shows(why);
+    t.tap(Key::Menu);
+    assert_eq!((t.screen(), t.toast()), (group(5), std::format!("Satellites / {why}")), "not opened");
+    // another row picked: why is the row's value
+    t.app.toast = None;
+    t.app.screen = group(4);
+    t.draw();
+    if groups::layout_groups::REASON_ON_ROW {
+        t.shows(if ferrite_ui::panel::W > ferrite_ui::panel::H { &why[..6] } else { why });
+    }
+    // its digit, and the next one: still SSTV
+    t.tap(Key::Digit(6));
+    assert_eq!((t.screen(), t.toast()), (group(5), std::format!("Satellites / {why}")), "not opened");
+    t.app.screen = group(0);
+    t.tap(Key::Digit(7));
+    assert!(matches!(t.screen(), Screen::Sstv(_)), "0 3 7 is still SSTV: {}", t.name());
+    // satellite mode open at the last power off, in a build that had it
+    t.app.go_home();
+    t.app.toast = None;
+    t.app.set.resume_tool = 1 + crate::TOOLS.iter().position(|&d| d == Dest::Satellites).unwrap() as u8;
+    t.app.power_on(true);
+    assert_eq!((t.screen(), t.toast()), (Screen::Home, std::format!("Satellites / {why}")), "home stays");
+}
+
 /// SND-15.1: 0 8 8 6 and 0 8 8 7, the transmit filters, are greyed in a receive-only build (UI-RULES 2: shown, not
 /// hidden): the reason on the help line, a turn only toasts it and leaves them on; the receive ones still turn.
 #[test]

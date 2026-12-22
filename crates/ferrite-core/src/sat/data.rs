@@ -81,6 +81,10 @@ pub trait SatData {
     }
     /// SAT-6, SAT-22: the lowest highest point a pass needs to be listed (whole degrees); a change predicts again.
     fn set_min_el(&mut self, _el: u8) {}
+    /// Whether this build has any way to list a pass: without one MENU 0 3 6 is greyed (UI-RULES rule 2).
+    fn usable(&self) -> bool {
+        true
+    }
 }
 
 /// No satellites (a build without satellite data).

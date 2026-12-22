@@ -505,9 +505,14 @@ pub(crate) fn items(g: u8, sub: u8) -> Items {
 /// 0 8 8 5 on a dry-only radio (the RM-08): Dry TX is on and stays on (`ferrite_core::model::DRY_ONLY`).
 pub(crate) const DRY_ONLY_WHY: &str = "always on";
 
+/// 0 3 6 in a build with no way to list a pass (`tools/mkbtf.sh tx no-sat`: the firmware without `sat-predict`).
+/// Shorter than 0 8 8 5's words, as SND-15.1's: they were cut off beside this name.
+pub(crate) const NO_SAT_WHY: &str = "not included";
+
 /// Why an item can't be used here, if it can't (MENU-14).
 pub(crate) fn greyed(app: &App, p: &[u8]) -> Option<&'static str> {
     match p {
+        [3, 6] if !app.sat_data().usable() => Some(NO_SAT_WHY),
         [4, 5, ..] if !app.set.wx_region() => Some("US/CA only"), // WX-3
         [5, 6, 1] if app.kiss_holds_aprs().is_some() => app.kiss_holds_aprs(), // KISS-10, LINK-83 (0 5 3 stays open)
         [7, 7, 1] if crate::NO_BSAVE => Some(crate::NO_BSAVE_WHY), // Battery Save: the RM-08 has none (13.8 V)

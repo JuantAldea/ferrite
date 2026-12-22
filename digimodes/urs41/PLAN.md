@@ -628,24 +628,24 @@ Checked (Dec 23, 2026): the whole host suite with `sonde` on the RT-950 Pro (3,1
 
 | | |
 | --- | --- |
-| RAM, receiver | 6.0 KB for the bank of three, in the decoder slot, whose budget is 13 KB: about 50 bytes more than its largest was |
+| RAM, receiver | 6.0 KB for the bank of three, in the decoder slot, whose budget is 13 KB: 2.8 KB more than its largest other decoder since 0.9.20 (about 50 bytes before, when SSTV's was bigger) |
 | RAM, the rest | some 930 bytes: six sondes with the calibration of the one heard, a short queue. The frames wait in the SSTV picture's ring |
 | RAM, sending | about 700 bytes: the frame going out and its modulator, in the DSP task. In a receive build too |
 | CPU, receiver | On an RT-950 Pro at 120 MHz: 87% busy on the sonde screen, 34% on the home screen (Dec 29, 2026), so the bank of three takes some 53%. No sample came late, but little is left. One receiver alone, counted in a Cortex-M4 emulator on noise: 8.3 million instructions a second, 8.8 while reading a frame. Since then one filter listens alone once it has proved the best: 37% of the bank's work, timed on a PC, and on the radio the sonde screen is 56% busy while a sonde is heard (one count of 10 s, the same day). With none heard it is as before |
 | CPU, sending | 3.3 million instructions a second at 48 kHz, counted the same way |
 | CPU, correction | 0.25 million instructions for a good frame, 0.4 million with 24 wrong bytes (1.6 ms), counted the same way; 0.3 KB of stack |
-| Flash | receiving 13.4 to 14.4 KB, with parsing and screens; sending 8 KB more |
+| Flash | 30 KB in all, 19 KB of it in the fast flash (Dec 30, 2026) |
 
-What each build has left, by `tools/stackcheck.py --nested` (Dec 23, 2026, with sending; "over" are the figures without it). `no-sat` leaves out satellite mode (MENU 0 3 6 is greyed, "not included"); it's a variant of `tools/mkbtf.sh` and `tools/mkbinx.sh`, as `sonde` is.
+What each build has left on Ferrite 0.9.20 (Dec 30, 2026, everything here included): the stack to spare by `tools/stackcheck.py --nested`, and the fast flash used of its budget, 212 KB (`__fast_budget` in `firmware/memory.x`). `no-sat` leaves out satellite mode (MENU 0 3 6 is greyed, "not included"); it's a variant of `tools/mkbtf.sh` and `tools/mkbinx.sh`, as `sonde` is.
 
-| Build | Stack to spare, before | `sonde` | `sonde no-sat` |
-| --- | --- | --- | --- |
-| RT-950 Pro, receive | 5,676 B | 4,408 B | |
-| RT-950 Pro, transmit | 4,604 B | 3,320 B | not measured again |
-| RM-08, transmit | 64 B over | **636 B over** | 284 B |
-| Bench (`tx-bench`) | 4 B | **560 B over** | 968 B |
+| Build | Stack, before | `sonde` | `sonde no-sat` | Fast flash, before | `sonde` | `sonde no-sat` |
+| --- | --- | --- | --- | --- | --- | --- |
+| RT-950 Pro, receive | 18,100 B | 13,768 B | | 162.0 KB | 180.2 KB | |
+| RT-950 Pro, transmit | 17,276 B | 12,936 B | 14,576 B | 180.9 KB | 199.6 KB | 195.8 KB |
+| RM-08, transmit | 11,228 B | 6,632 B | 8,272 B | 192.9 KB | 211.5 KB | 207.6 KB |
+| Bench (`tx-bench`) | 12,652 B | 8,472 B | 10,112 B | 205.9 KB | **224.6 KB, over** | **220.7 KB, over** |
 
-So the RM-08's transmit build and the bench build need `no-sat` to have the sondes. The RM-08's transmit build is already over by this count without them: its script checks each interrupt level alone, as it did, but the sum too with `sonde`. Bench steps 1 and 2 below use the bench build without `sonde`.
+So no build is short of RAM for the sondes any more (before 0.9.20 the RM-08's transmit build and the bench build were), and the RM-08's transmit build has them with satellite mode too, with 492 bytes of the fast budget left. The bench build can't have them, with or without `no-sat`: it was linked with a higher budget for these figures only. All of it would still be inside the 244 KB that are fast, so raising the budget is a decision for the maintainers. Bench steps 1 and 2 below use the bench build without `sonde`.
 
 ## Bench
 

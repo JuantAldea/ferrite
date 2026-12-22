@@ -35,6 +35,10 @@ impl Sample {
 
 /// Where the passes and samples are kept (RAM in the simulator and tests; the SPI flash in phase 2).
 pub trait TrackStore {
+    /// Whether a track can ever be in this store: without one satellite mode has nothing to show ([`SatData::usable`]).
+    fn usable(&self) -> bool {
+        true
+    }
     fn passes(&self) -> u8;
     fn pass(&self, i: u8) -> Option<Pass>;
     /// Sample `k` of pass `i` (k = 0 at the rise; one every [`STEP_S`] past the set).
@@ -46,6 +50,9 @@ pub trait TrackStore {
 pub struct NoTracks;
 
 impl TrackStore for NoTracks {
+    fn usable(&self) -> bool {
+        false
+    }
     fn passes(&self) -> u8 {
         0
     }
@@ -167,6 +174,9 @@ impl<S: SatSource, T: TrackStore> SatData for Tracks<S, T> {
     fn declination(&self) -> Option<i16> {
         self.src.declination()
     }
+    fn usable(&self) -> bool {
+        self.store.usable()
+    }
     fn prefs(&self, sat: u8) -> Prefs {
         super::data::prefs_of(&self.src, sat)
     }
@@ -246,6 +256,16 @@ mod tests {
         b"1 27607U 02058C   26304.82911449  .00000904  00000+0  12403-3 0  9995",
         b"2 27607  64.5527  66.1378 0068979 237.1936 122.2515 14.83296838284727",
     );
+
+    /// A build that can never list a pass says so (MENU 0 3 6 is greyed); one that has none yet doesn't.
+    #[test]
+    fn usable_unless_no_track_can_come() {
+        let sats = [Sat { el: tle::parse(ISS.0, ISS.1).unwrap(), ..Default::default() }];
+        assert!(!Tracks::new(List(&sats), NoTracks).usable());
+        assert!(Tracks::new(List(&sats), RamTracks::<1, 1>::new()).usable());
+        assert!(Live::new(List(&sats)).usable());
+        assert!(super::super::data::NoData.usable(), "none attached: as before");
+    }
 
     /// SAT-4, SAT-15: tracks every 15 s, interpolated, against the propagator every second of every pass: within SAT-4's
     /// limits (pointing 0.5°, Doppler 100 Hz at 437.8 MHz).
