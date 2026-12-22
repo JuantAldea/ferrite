@@ -80,6 +80,8 @@ pub mod sat;
 pub mod scan;
 pub mod settle;
 pub mod softsq;
+#[cfg(feature = "sonde")]
+pub mod sonde;
 pub mod sstv;
 /// The SSTV codec, for the App and the firmware.
 pub use usstv;

@@ -62,6 +62,8 @@ pub mod sample;
 pub mod sat;
 pub mod sstv;
 pub mod acars;
+#[cfg(feature = "sonde")]
+pub mod sonde;
 pub mod screens;
 pub mod slotctl;
 pub mod settings;

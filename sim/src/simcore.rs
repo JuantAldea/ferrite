@@ -670,6 +670,10 @@ impl SimCore {
                     store.log(&e);
                 }
             }
+            #[cfg(feature = "sonde")]
+            if let Some(mut f) = radio.take_sonde() {
+                app.sonde_heard(store, &mut f);
+            }
             // The fake link (the LinkWrite event): a write session, 2 % a step, then ends; BACK cancels it (LINK-9).
             if dev.link.write_pct.is_some() && app.take_link_answer().is_some() {
                 dev.link.write_pct = None;

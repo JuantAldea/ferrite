@@ -619,7 +619,7 @@ fn fuzz_chip_owner() {
 // ----- SQL-18.10 (decision 494): the DAC guard -----
 
 fn rx(narrow: bool, am: bool, rx_tone: u16, data: bool) -> chip::RxSetup {
-    chip::RxSetup { freq: 14_652_000, narrow, am, rx_tone, rx_tail: false, data, voice_off: 0 }
+    chip::RxSetup { freq: 14_652_000, narrow, am, rx_tone, rx_tail: false, data, voice_off: 0, soft: false }
 }
 
 /// SQL-18.10 (decision 494): the order of a receive tune, every case: light when only the frequency moved, receive

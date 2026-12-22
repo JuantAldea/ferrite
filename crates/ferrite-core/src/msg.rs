@@ -258,6 +258,10 @@ pub enum RadioCmd {
     /// the other chip asleep; watch, scans and the other decoders paused. Again with another frequency retunes; 0
     /// leaves, and everything resumes.
     AcarsRx(Freq10),
+    /// Radiosondes: the UHF chip receives this frequency in FM, its audio filters off, for the decoder while the sonde
+    /// screen is open; the rest as [`RadioCmd::AcarsRx`]. 0 leaves.
+    #[cfg(feature = "sonde")]
+    SondeRx(Freq10),
 }
 
 /// [`RadioCmd::SatRx`]: satellite mode on with nothing tuned (no pass open yet).
@@ -412,6 +416,9 @@ pub enum DspCmd {
     /// ACARS-11: the ACARS screen is open and the Radio task tuned for it: the decoder slot is the ACARS
     /// receiver's, the capture runs (the other decoders wait).
     Acars(bool),
+    /// Radiosondes: likewise the RS41 receiver's.
+    #[cfg(feature = "sonde")]
+    Sonde(bool),
     /// DEC-25: the slot whose squelch is open, for the CW decoder ([`DecoderKind::Cw`]: the capture runs while
     /// it is set), or [`CW_NONE`]. The Radio task sends it while 0 4 6 is on.
     Cw(u8),
@@ -1015,6 +1022,9 @@ pub enum ModeLive {
     /// ACARS (ACARS-11): the frequency the VHF chip listens on (0: none can: no VHF chip, or keyed), its level (dBm)
     /// and squelch.
     Acars { freq: Freq10, rssi: i16, open: bool },
+    /// Radiosondes: the same of the UHF chip.
+    #[cfg(feature = "sonde")]
+    Sonde { freq: Freq10, rssi: i16, open: bool },
 }
 
 /// The SI4732's receive settings from the UI (BCR-32, HF-35; decision 292), packed to keep [`RadioCmd`] small.

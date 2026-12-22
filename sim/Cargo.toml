@@ -36,12 +36,15 @@ ui-rt950xl = ["ferrite-ui/ui-rt950xl"]
 radio-rm08 = ["ferrite-core/radio-rm08", "ferrite-ui/radio-rm08", "ferrite-app/radio-rm08", "bt-audio"]
 # The dual-mode Bluetooth audio module (the RM-08's): the fake radio answers its terminal requests.
 bt-audio = ["ferrite-app/bt-audio"]
+# Radiosondes (MENU 0 4 9), with made-up ones heard at the start.
+sonde = ["ferrite-app/sonde", "ferrite-store/sonde", "dep:urs41"]
 
 [dependencies]
 ferrite-core.workspace = true
 ferrite-app = { workspace = true, features = ["line-cmds"] }
 ferrite-ui = { workspace = true, features = ["std"] }
 ferrite-store = { workspace = true, features = ["std"] }
+urs41 = { workspace = true, optional = true } # the fake radiosonde's frames
 
 # The PNGs and the desktop window; the library builds for wasm32 without them (sim-web).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

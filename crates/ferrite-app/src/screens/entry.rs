@@ -58,9 +58,15 @@ pub enum FreqSet {
     /// A range preset's start or end (0 1 4, A11; 18-1300 MHz).
     RangeStart(u8),
     RangeEnd(u8),
+    /// The sonde screen's frequency (400-406 MHz; kept until power off).
+    #[cfg(feature = "sonde")]
+    Sonde,
 }
 
+#[cfg(not(feature = "sonde"))]
 crate::screens::shared::mix_variants!(FreqSet { Aprs, Pager, RangeStart(n), RangeEnd(n) });
+#[cfg(feature = "sonde")]
+crate::screens::shared::mix_variants!(FreqSet { Aprs, Pager, RangeStart(n), RangeEnd(n), Sonde });
 
 impl FreqSet {
     /// The settings among them (not a store's record): [`FreqSet::set`] without the store, for the terminal.
@@ -73,6 +79,8 @@ impl FreqSet {
                 app.pager_retune(); // DEC-20
                 Ok(())
             }
+            #[cfg(feature = "sonde")]
+            FreqSet::Sonde => app.sonde_tune(f),
             _ => Err("Not a setting: a range edge is in the store"),
         }
     }
@@ -113,6 +121,8 @@ impl FreqSet {
             FreqSet::Pager => b"Pager frequency, MHz",
             FreqSet::RangeStart(_) => b"Range start, MHz",
             FreqSet::RangeEnd(_) => b"Range end, MHz",
+            #[cfg(feature = "sonde")]
+            FreqSet::Sonde => b"Sonde frequency, MHz",
         }
     }
 
@@ -122,6 +132,8 @@ impl FreqSet {
             FreqSet::Aprs => "64-300, 430-440 MHz",
             FreqSet::Pager => "136-520 MHz",
             FreqSet::RangeStart(_) | FreqSet::RangeEnd(_) => "18-1300 MHz",
+            #[cfg(feature = "sonde")]
+            FreqSet::Sonde => "400-406 MHz",
         }
     }
 
@@ -130,6 +142,8 @@ impl FreqSet {
         match self {
             FreqSet::Aprs => Some(app.aprs_freq()),
             FreqSet::Pager => Some(app.set.pocsag_freq),
+            #[cfg(feature = "sonde")]
+            FreqSet::Sonde => Some(app.sonde_freq()),
             FreqSet::RangeStart(i) => store.data().preset(i).map(|p| p.start),
             FreqSet::RangeEnd(i) => store.data().preset(i).map(|p| p.end),
         }
@@ -139,6 +153,8 @@ impl FreqSet {
     pub fn set(self, app: &mut App, store: &impl ChannelStore, f: Freq10) -> Result<(), &'static str> {
         match self {
             FreqSet::Aprs | FreqSet::Pager => self.set_setting(app, f),
+            #[cfg(feature = "sonde")]
+            FreqSet::Sonde => self.set_setting(app, f),
             FreqSet::RangeStart(i) | FreqSet::RangeEnd(i) => {
                 let data = store.data();
                 let Some(p) = data.preset(i) else { return Err("No preset: deleted meanwhile") };

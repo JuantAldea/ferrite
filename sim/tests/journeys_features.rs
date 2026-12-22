@@ -460,6 +460,42 @@ fn edge(sign: &str) -> String {
     format!("{sign}{}k", (ferrite_ui::panel::W - 16) / 4 / 2 * 4)
 }
 
+/// Radiosondes (MENU 0 4 9): the screen opens on 403.000 with the sample's four; the one sending there is heard every
+/// second, so its page's number and height go up; ◀▶ on the list moves off it and its age grows; a frequency typed goes
+/// back to it; BACK leaves, and the radio is let go.
+#[cfg(feature = "sonde")]
+#[test]
+fn sondes() {
+    let mut r = Radio::new();
+    let number = |r: &Radio| r.sim.store().data().sonde().and_then(|l| l.get(0)).expect("the sample's first sonde").number;
+    r.menu("0 4 9").wait(500);
+    r.expect_screen("Sondes").expect_text("403.000").expect_text("receiving").expect_text("T1250448").expect_text("encrypted");
+    r.press(Key::Menu).wait(300);
+    r.expect_screen("Sonde").expect_text("From you").expect_text("+5.2 m/s").expect_text("38%").expect_text("183.0 hPa");
+    if ferrite_ui::panel::H > 240 {
+        r.expect_text("RS41-SGP"); // (no room left for it on the RM-08's screen)
+    }
+    let n = number(&r);
+    r.wait(10_000);
+    assert_eq!(number(&r), n + 10, "a frame a second");
+    r.expect_text(&format!("no. {}", n + 10));
+    r.press(Key::Exit).press(Key::Right).wait(100);
+    r.expect_text("403.010");
+    let n = number(&r);
+    r.wait(40_000);
+    assert_eq!(number(&r), n, "nobody sends on 403.010");
+    for d in [4, 0, 3] {
+        r.press(Key::Digit(d));
+    }
+    r.expect_screen("Frequency entry").press(Key::Menu).wait(2500);
+    r.expect_screen("Sondes").expect_text("403.000");
+    assert!(number(&r) > n, "heard again");
+    r.take_cmds();
+    r.press(Key::Exit).wait(200);
+    assert_ne!(r.screen(), "Sondes");
+    assert!(r.take_cmds().contains(&RadioCmd::SondeRx(0)), "the radio let go");
+}
+
 /// Fox hunt (MENU 0 4 7): the level in dBm with the screen's keys in the hints; ▲ lengthens the history; the screen
 /// holds the display lit past its time and stays put (nothing moves on its own); BACK leaves.
 #[test]

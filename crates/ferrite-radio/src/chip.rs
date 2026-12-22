@@ -26,6 +26,22 @@ pub struct RxSetup {
     /// [`RX_DEEMPH_OFF`]; 0 stock's, every filter in). [`rx_af`] decides what of it a set-up takes. SND-16 (0 7 5 9)
     /// adds [`RX_GATE_OFF`], not a REG_2B bit: REG_28's noise gate off ([`rx_data_bits`]).
     pub voice_off: u16,
+    /// Radiosondes: the audio [`AF_GAIN_SOFT`], for a decoder that needs its whole shape. Off: stock's receive level.
+    pub soft: bool,
+}
+
+/// REG_48 for [`RxSetup::soft`]: stock's receive level (0xB2BF) less 12 dB (Gain2 0x13, half a dB a step). At stock's
+/// a sonde's frame had a fifth of its samples at the converter's end on the RT-950 Pro (Dec 29, 2026): speech and
+/// packet tones stand that, a signal whose low end has to be put back doesn't.
+pub const AF_GAIN_SOFT: u16 = 0xB13F;
+
+/// REG_48 for a receive set-up.
+fn af_gain<B: Bus>(bk: &mut Bk4829<B>, soft: bool) {
+    if soft {
+        bk.write(bk4829::reg::AF_GAIN, AF_GAIN_SOFT);
+    } else {
+        bk.af_gain_rx(); // 0xB2BF, stock's receive level (RX-* / SND-2: the knob is the volume)
+    }
 }
 
 /// REG_2B for an FM receive set-up when it isn't the demodulator's 0x0000 (every filter in): the APRS data set-up
@@ -103,7 +119,7 @@ pub fn tune_rest_sq<B: Bus>(bk: &mut Bk4829<B>, s: &RxSetup, sq: Option<(u16, u1
         bk.write(bk4829::reg::AF_FILTERS, af);
     }
     subtone(bk, s.rx_tone, s.rx_tail);
-    bk.af_gain_rx(); // REG_48 0xB2BF, stock's receive level (RX-* / SND-2: the knob is the volume)
+    af_gain(bk, s.soft);
     bk.rx_on();
 }
 
@@ -145,6 +161,9 @@ pub fn retune_changed<B: Bus>(bk: &mut Bk4829<B>, was: &RxSetup, s: &RxSetup, sq
         if let Some(af) = rx_af(s) {
             bk.write(bk4829::reg::AF_FILTERS, af);
         }
+    }
+    if was.soft != s.soft {
+        af_gain(bk, s.soft);
     }
     subtone(bk, s.rx_tone, s.rx_tail);
     bk.rx_on();

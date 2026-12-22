@@ -107,6 +107,20 @@ macro_rules! bt_row {
     };
 }
 
+/// MENU 0 4 9: the radiosondes' row, with `sonde` only.
+#[cfg(feature = "sonde")]
+macro_rules! sonde_row {
+    () => {
+        concat!("Sondes||", txtc!("Weather balloons heard, and the way to them."), "\0")
+    };
+}
+#[cfg(not(feature = "sonde"))]
+macro_rules! sonde_row {
+    () => {
+        ""
+    };
+}
+
 impl Entry {
     fn parts(self) -> (&'static str, &'static str, &'static str) {
         let (name, rest) = ferrite_core::strtab::cut(self.0, "|").unwrap_or((self.0, ""));
@@ -186,6 +200,7 @@ const G4: Items = items!(
     "CW decode|Off|", txtc!("A repeater's Morse ID on the card. Uses more battery."),
     "Fox hunt||", txtc!("The signal level, big, with its peak and history."),
     "Message card|On|", txtc!("APRS messages to you: a card over home, or a 3 s toast."),
+    ; sonde_row!()
 );
 const G5: Items = items!(
     "Heard||", txtc!("Stations heard, newest first."),

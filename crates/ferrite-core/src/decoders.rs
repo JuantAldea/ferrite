@@ -30,7 +30,14 @@ pub enum Decoder {
     Acars(crate::acarsrx::Demod) = 4,
     /// CW IDs (DEC-25), on the slot heard while 0 4 6 is on and APRS doesn't want the slot.
     Cw(udsp::cw::Decoder) = 5,
+    /// Radiosondes (RS41), while the sonde screen is open and the radio tuned for it.
+    #[cfg(feature = "sonde")]
+    Sonde(SondeRx) = 6,
 }
+
+/// Three receivers, for the audio as it is and as two kinds of the RT-950's board leave it.
+#[cfg(feature = "sonde")]
+pub type SondeRx = urs41::Bank<{ urs41::ring((RATE_HZ / urs41::BAUD) as usize) }, 3, 31>;
 
 /// One variant of [`Decoder`] as the language lays it out under `repr(u8)`: the tag, then the decoder.
 #[repr(C)]
@@ -63,6 +70,8 @@ pub enum Claim {
     None,
     Sstv,
     Acars,
+    #[cfg(feature = "sonde")]
+    Sonde,
 }
 
 /// What a decoder found, handed to the event bus.
@@ -83,6 +92,9 @@ pub enum Found<'a> {
     Acars(&'a [u8]),
     /// DEC-25: a Morse character (A-Z, 0-9, punctuation, b' ' between words).
     Cw(u8),
+    /// A sonde's frame, 320 or 518 bytes, not corrected: too slow for the DSP task ([`crate::sonde::Log::frame`]).
+    #[cfg(feature = "sonde")]
+    Sonde(&'a [u8]),
 }
 
 /// The SSTV decoder's lines, to the slot's caller.
@@ -119,6 +131,8 @@ impl Decoder {
         match self {
             Decoder::Sstv(_) => Claim::Sstv,
             Decoder::Acars(_) => Claim::Acars,
+            #[cfg(feature = "sonde")]
+            Decoder::Sonde(_) => Claim::Sonde,
             _ => Claim::None,
         }
     }
@@ -137,6 +151,8 @@ impl Decoder {
         match (claim, kind) {
             (Claim::Sstv, _) => set_sstv(self),
             (Claim::Acars, _) => set_acars(self),
+            #[cfg(feature = "sonde")]
+            (Claim::Sonde, _) => set_sonde(self),
             (Claim::None, DecoderKind::Off) => {}
             (Claim::None, DecoderKind::Afsk) => set_afsk(self),
             #[cfg(not(target_os = "none"))]
@@ -181,6 +197,8 @@ impl Decoder {
             Decoder::Sstv(d) => push_sstv(d, block, &mut found),
             Decoder::Acars(d) => push_acars(d, block, &mut found),
             Decoder::Cw(d) => push_cw(d, block, &mut found),
+            #[cfg(feature = "sonde")]
+            Decoder::Sonde(d) => push_sonde(d, block, &mut found),
         }
     }
 }
@@ -221,6 +239,14 @@ fn set_cw(d: &mut Decoder) {
     });
 }
 
+#[cfg(feature = "sonde")]
+#[inline(never)]
+fn set_sonde(d: &mut Decoder) {
+    put::<SondeRx>(d, 6, |s| {
+        SondeRx::init(s, RATE_HZ, &urs41::bank::HANDHELD);
+    });
+}
+
 #[inline(never)]
 fn push_cw<F: FnMut(Found)>(d: &mut udsp::cw::Decoder, block: &[i16], found: &mut F) {
     d.feed(block, &mut |c| found(Found::Cw(c)));
@@ -254,6 +280,12 @@ fn push_sstv<F: FnMut(Found)>(d: &mut usstv::Decoder, block: &[i16], found: &mut
 #[inline(never)]
 fn push_acars<F: FnMut(Found)>(d: &mut crate::acarsrx::Demod, block: &[i16], found: &mut F) {
     d.feed(block, |f| found(Found::Acars(f)));
+}
+
+#[cfg(feature = "sonde")]
+#[inline(never)]
+fn push_sonde<F: FnMut(Found)>(d: &mut SondeRx, block: &[i16], found: &mut F) {
+    d.feed(block, |f| found(Found::Sonde(f.bytes)));
 }
 
 const _: () = assert!(core::mem::size_of::<Decoder>() <= BUDGET);
@@ -380,6 +412,50 @@ mod tests {
             assert_eq!(d.claim(), *claim);
             d.push(&[0i16; 240], |_| {});
         }
+    }
+
+    /// The sonde screen's claim puts the RS41 receivers in the slot, the largest thing in it (2.8 KB more than SSTV's decoder), and lets
+    /// APRS's back in after. Between them a frame goes the whole way: sent, heard in the DSP task's blocks, onto the list.
+    #[cfg(feature = "sonde")]
+    #[test]
+    fn sonde_claims_the_slot() {
+        extern crate std;
+        use crate::msg::DecoderKind as K;
+        use urs41::{whiten, Lla, Motion, Modulator, Position, Status, Telemetry, TxConfig, STANDARD};
+        let (now, before) = (core::mem::size_of::<Decoder>(), core::mem::size_of::<usstv::Decoder>().max(core::mem::size_of::<Afsk>()));
+        assert!(now <= before + 2_816, "{now} bytes, {before} without it");
+        let place = Lla { lat_e7: 492_827_300, lon_e7: -1_231_207_400, alt_m: 12_340 };
+        let t = Telemetry {
+            status: Status { serial: *b"T1250448", number: 4321, ..Status::default() },
+            position: Position::from_lla(place, Motion::default(), 9),
+            ..Telemetry::default()
+        };
+        let mut air = [0; STANDARD];
+        t.write(&mut air);
+        whiten(&mut air);
+        let cfg = TxConfig { rate_hz: RATE_HZ, preamble_bits: urs41::PREAMBLE_BITS, amp: 5000, ..TxConfig::default() };
+        let mut audio: std::vec::Vec<i16> = Modulator::new(&air, cfg).collect();
+        audio.extend([0; 960]);
+
+        let mut d = std::boxed::Box::new(Decoder::Off);
+        d.set(Claim::None, K::Afsk);
+        d.set(Claim::Sonde, K::Off);
+        assert_eq!(d.claim(), Claim::Sonde);
+        assert!(!d.busy());
+        let mut log = crate::sonde::Log::new();
+        for b in audio.chunks(192) {
+            d.push(b, |f| {
+                let Found::Sonde(bytes) = f else { panic!("not a sonde's frame") };
+                let mut raw = [0; crate::sonde::FRAME_MAX];
+                raw[..bytes.len()].copy_from_slice(bytes);
+                assert!(log.frame(&mut raw[..bytes.len()], crate::sonde::DEFAULT, 1));
+            });
+        }
+        let [s] = log.list() else { panic!("{} sondes", log.list().len()) };
+        assert_eq!((s.serial(), s.number), (&b"T1250448"[..], 4321));
+        assert!((s.alt_m - place.alt_m).abs() <= 3, "{}", s.alt_m);
+        d.set(Claim::None, K::Afsk);
+        assert!(matches!(*d, Decoder::Afsk(_)));
     }
 
     /// DEC-25.4, DEC-18: the slot is APRS's when it wants it, CW's only when it doesn't and a slot is heard; and

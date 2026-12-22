@@ -429,7 +429,11 @@ fn keyed_remote_mode(app: &App, live: &LiveAll, l: &mut Line) {
     kn(l, "remote", app.remote_keyed() as u32);
     use screens::activity::Mode;
     const _: () = assert!(Mode::Acars as usize == 9);
-    kw(l, " mode=", "off scope strip tone counter fm hf xb sat acars", app.radio.mode as usize);
+    #[cfg(not(feature = "sonde"))]
+    const MODES: &str = "off scope strip tone counter fm hf xb sat acars";
+    #[cfg(feature = "sonde")]
+    const MODES: &str = "off scope strip tone counter fm hf xb sat acars sonde";
+    kw(l, " mode=", MODES, app.radio.mode as usize);
 }
 
 /// The compact status (LINK-19, `UI` what=2; the terminal's `ui status`): one short line for a slow link
@@ -855,6 +859,8 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
         Screen::Sat(s) => sat_lines(app, &s, d),
         Screen::Sstv(s) => sstv_lines(app, cx, &s, d),
         Screen::Acars(a) => acars_lines(app, cx, &a, d),
+        #[cfg(feature = "sonde")]
+        Screen::Sonde(s) => sonde_lines(app, cx, &s, d),
         Screen::Pin(p) => {
             // PIN-2, PIN-3: the heading, a star per digit typed (never the digits), the wait or attempts left
             if let Some(l) = d.ln() {
@@ -1217,6 +1223,46 @@ fn acars_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::acars::Acars
             }
             kq(l, "airport", b.as_bytes());
         }
+    }
+}
+
+/// Radiosondes: `sonde page=list n=4 sel=0 freq=403.000 radio=1 bad=0` (radio: the decoder listening on the frequency;
+/// bad: frames that couldn't be read); on a sonde's page also ` serial="T1250448" place=known no=2474 age=0
+/// lat=45.4108000 lon=-75.1165000 alt=12370 climb=5.2 temp=-52.4 humidity=38 pressure=183.0` (each of the last three once
+/// it is known; place: `none` nothing yet, `known`, `nofix`, `encrypted`,
+/// `unreadable`; from lat on only with a position, its last).
+#[cfg(feature = "sonde")]
+fn sonde_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::sonde::SondeScr, d: &mut Desc) {
+    let Some(l) = d.ln() else { return };
+    let heard = cx.store.data().sonde();
+    l.push(b"sonde");
+    kq(l, "page", if s.page { b"sonde" } else { b"list" });
+    kns(l, "n sel", &[heard.map_or(0, |a| a.len()) as u32, s.cur.sel as u32]);
+    let mut f = Buf::<16>::new();
+    screens::lists::mhz_text(app.sonde_freq(), &mut f);
+    kq(l, "freq", f.as_bytes());
+    kns(l, "radio bad", &[app.sonde_decoding(cx.live) as u32, heard.map_or(0, |a| a.bad()) as u32]);
+    let Some(x) = heard.filter(|_| s.page).and_then(|a| a.get(s.cur.sel)) else { return };
+    kq(l, "serial", x.serial());
+    kw(l, " place=", "none known nofix encrypted unreadable", x.place as usize);
+    kns(l, "no age", &[x.number as u32, ferrite_core::sonde::ago(app.now / 1000, x.at_s)]);
+    if x.placed() {
+        let sign = |v: i32| if v < 0 { "-" } else { "" };
+        for (k, v) in [("lat", x.lat), ("lon", x.lon)] {
+            let a = v.unsigned_abs();
+            let _ = uwrite!(l, " {}={}{}.{}", k, sign(v), a / 10_000_000, ferrite_ui::text::Zero(a % 10_000_000, 7));
+        }
+        let c = x.climb.unsigned_abs() / 10;
+        let _ = uwrite!(l, " alt={}{} climb={}{}.{}", sign(x.alt_m), x.alt_m.unsigned_abs(), sign(x.climb as i32), c / 10, c % 10);
+    }
+    if let Some(t) = x.temperature() {
+        let _ = uwrite!(l, " temp={}{}.{}", if t < 0 { "-" } else { "" }, t.unsigned_abs() / 10, t.unsigned_abs() % 10);
+    }
+    if let Some(h) = x.humidity() {
+        kn(l, "humidity", h as u32);
+    }
+    if let Some(p) = x.pressure() {
+        let _ = uwrite!(l, " pressure={}.{}", p / 10, p % 10);
     }
 }
 
@@ -1723,6 +1769,8 @@ pub fn id(s: Screen) -> &'static str {
         Screen::Tones(_) => "Tones",
         Screen::Sstv(_) => "Sstv",
         Screen::Acars(_) => "Acars",
+        #[cfg(feature = "sonde")]
+        Screen::Sonde(_) => "Sonde",
         Screen::Fox(_) => "Fox",
         Screen::Text(_) => "Text",
         Screen::Save(_) => "Save",

@@ -193,5 +193,23 @@ fn main() {
             out.put("acars_audio", &format!("{stem}-{k:03}"), &v);
         }
     }
+    // radiosondes: the sample sonde's frames, whole and as blocks, and sent
+    for k in 0..7u16 {
+        let f = ferrite_app::sonde::sample::rising(2_000 + k);
+        let mut v = vec![0u8]; // "a frame as heard"
+        v.extend(f);
+        out.put("sonde_frame", &format!("heard-{k}"), &v);
+        let mut v = vec![0x41u8]; // "a frame from blocks", up to the filling
+        for b in urs41::Frame::new(&f).unwrap().blocks() {
+            v.extend([b.id, b.data.len() as u8]);
+            v.extend(b.data);
+        }
+        out.put("sonde_frame", &format!("blocks-{k}"), &v);
+        let mut air = f;
+        urs41::whiten(&mut air);
+        let cfg = urs41::TxConfig { rate_hz: ferrite_core::decoders::RATE_HZ, ..Default::default() };
+        let sent = urs41::Modulator::new(&air, cfg).chain([0; 960]);
+        out.put("sonde_audio", &format!("sent-{k}"), &audio(sent));
+    }
     println!("{} frames", frames.len());
 }

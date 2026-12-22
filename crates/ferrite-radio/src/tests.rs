@@ -370,7 +370,7 @@ fn bk() -> Bk4829<RecBus> {
 #[test]
 fn tune_writes_stocks_am_and_fm() {
     let mut b = bk();
-    chip::tune(&mut b, &RxSetup { freq: mhz(118) + 95_000, narrow: false, am: true, rx_tone: 0, rx_tail: false, data: false, voice_off: 0 });
+    chip::tune(&mut b, &RxSetup { freq: mhz(118) + 95_000, narrow: false, am: true, rx_tone: 0, rx_tail: false, data: false, voice_off: 0, soft: false });
     let bus = b.release();
     assert_eq!((bus.last(0x42), bus.last(0x2A), bus.last(reg::AF_FILTERS)), (Some(0x6F5C), Some(0x7434), Some(0x0500)));
     assert_eq!(bus.regs[reg::FUNC2 as usize] & 1, 1, "REG_31 bit 0");
@@ -378,7 +378,7 @@ fn tune_writes_stocks_am_and_fm() {
     assert_eq!(bus.writes.last(), Some(&(reg::POWER, 0xBFF1)), "receive on last");
     assert!(bus.writes.iter().rposition(|w| w.0 == reg::AF_OUT).unwrap() < bus.writes.len() - 2, "muted first");
     let mut b = bk();
-    chip::tune(&mut b, &RxSetup { freq: VHF, narrow: true, am: false, rx_tone: 0, rx_tail: false, data: false, voice_off: 0 });
+    chip::tune(&mut b, &RxSetup { freq: VHF, narrow: true, am: false, rx_tone: 0, rx_tail: false, data: false, voice_off: 0, soft: false });
     let bus = b.release();
     assert_eq!((bus.last(0x42), bus.last(0x2A), bus.last(reg::AF_FILTERS)), (Some(0x6B5A), Some(0x7400), Some(0)));
     assert_eq!(bus.regs[reg::FUNC2 as usize] & 1, 0);
@@ -392,7 +392,7 @@ fn tune_writes_stocks_am_and_fm() {
 #[test]
 fn nam_is_am_through_the_narrow_filter() {
     let mut b = bk();
-    chip::tune(&mut b, &RxSetup { freq: mhz(118) + 833, narrow: true, am: true, rx_tone: 0, rx_tail: false, data: false, voice_off: 0 });
+    chip::tune(&mut b, &RxSetup { freq: mhz(118) + 833, narrow: true, am: true, rx_tone: 0, rx_tail: false, data: false, voice_off: 0, soft: false });
     let bus = b.release();
     assert_eq!(bus.last(reg::RF_FILTER), Some(0x4008), "narrow filter");
     assert_eq!(bus.regs[reg::FUNC2 as usize] & 1, 1, "AM demodulator");
@@ -406,7 +406,7 @@ fn nam_is_am_through_the_narrow_filter() {
 fn tune_writes_stocks_receive_level() {
     for (narrow, am, filter) in [(false, false, 0x3028), (true, false, 0x4008), (false, true, 0x3028)] {
         let mut b = bk();
-        chip::tune(&mut b, &RxSetup { freq: if am { mhz(118) + 95_000 } else { VHF }, narrow, am, rx_tone: 0, rx_tail: false, data: false, voice_off: 0 });
+        chip::tune(&mut b, &RxSetup { freq: if am { mhz(118) + 95_000 } else { VHF }, narrow, am, rx_tone: 0, rx_tail: false, data: false, voice_off: 0, soft: false });
         let bus = b.release();
         assert_eq!(bus.last(reg::AF_GAIN), Some(bk4829::AF_GAIN_RX), "REG_48 (narrow {narrow}, am {am})");
         assert_eq!(bk4829::AF_GAIN_RX, 0xB2BF);
@@ -421,7 +421,7 @@ fn tune_writes_stocks_receive_level() {
 fn tune_sets_the_subtone_detector() {
     let tuned = |rx_tone: u16, rx_tail: bool| {
         let mut b = bk();
-        chip::tune(&mut b, &RxSetup { freq: VHF, narrow: false, am: false, rx_tone, rx_tail, data: false, voice_off: 0 });
+        chip::tune(&mut b, &RxSetup { freq: VHF, narrow: false, am: false, rx_tone, rx_tail, data: false, voice_off: 0, soft: false });
         b.release()
     };
     assert_eq!(tuned(0, false).last(reg::SUBTONE), Some(0));
@@ -447,7 +447,7 @@ fn tone_probe_and_restore() {
     assert_eq!(bus.writes, [(reg::SUBTONE, 0x1033), (reg::CTCSS_THRESH, 0x149A), (reg::CTC, 0x0AD7)], "only the detector registers");
     for (rx_tone, rx_tail) in [(1000, false), (0x8000 | 0o23, false), (0x8000 | 0x4000 | 0o754, false), (0, false), (0, true)] {
         let mut t = bk();
-        chip::tune(&mut t, &RxSetup { freq: VHF, narrow: false, am: false, rx_tone, rx_tail, data: false, voice_off: 0 });
+        chip::tune(&mut t, &RxSetup { freq: VHF, narrow: false, am: false, rx_tone, rx_tail, data: false, voice_off: 0, soft: false });
         let tuned = t.release();
         let mut r = bk();
         chip::tone_probe(&mut r);
@@ -725,7 +725,7 @@ fn dcs_rx_polarity_is_stocks() {
     for (inverted, r51) in [(false, 0xA000 | 51), (true, 0x8000 | 51)] {
         let mut b = bk();
         let tone = 0x8000 | if inverted { 0x4000 } else { 0 } | 0o23;
-        chip::tune(&mut b, &RxSetup { freq: VHF, narrow: false, am: false, rx_tone: tone, rx_tail: false, data: false, voice_off: 0 });
+        chip::tune(&mut b, &RxSetup { freq: VHF, narrow: false, am: false, rx_tone: tone, rx_tail: false, data: false, voice_off: 0, soft: false });
         let bus = b.release();
         assert_eq!(bus.last(reg::SUBTONE), Some(r51), "inverted {inverted}");
         let at = bus.first(reg::SUBTONE).unwrap();
@@ -1122,7 +1122,7 @@ fn sleep_and_wake_as_stock() {
     let bus = b.release();
     assert_eq!(bus.writes, [(reg::POWER, 0), (reg::LDO, 0x1D00)]);
     let mut b = bk();
-    chip::tune(&mut b, &RxSetup { freq: VHF, narrow: false, am: false, rx_tone: 0, rx_tail: false, data: false, voice_off: 0 });
+    chip::tune(&mut b, &RxSetup { freq: VHF, narrow: false, am: false, rx_tone: 0, rx_tail: false, data: false, voice_off: 0, soft: false });
     let bus = b.release();
     assert_eq!(bus.writes.first(), Some(&(reg::LDO, 0x9D1F)));
     assert_eq!(bus.writes.last(), Some(&(reg::POWER, 0xBFF1)));
@@ -1162,7 +1162,7 @@ impl Log {
     }
 }
 
-const RX: RxSetup = RxSetup { freq: VHF, narrow: false, am: false, rx_tone: 0, rx_tail: false, data: false, voice_off: 0 };
+const RX: RxSetup = RxSetup { freq: VHF, narrow: false, am: false, rx_tone: 0, rx_tail: false, data: false, voice_off: 0, soft: false };
 
 /// PWR-21.1, PWR-21.5 (decision 119), SQL-18.9: from sleep, REG_37's supplies on, the wake settle, then the receive
 /// set-up in stock's order: the AF route muted, REG_37 for receive (0x9F1F), receive off, ..., receive on last; the
@@ -1411,7 +1411,7 @@ fn aprs_slot_tune_writes_the_data_rx_setup() {
         (bus.regs[0x28], bus.regs[0x73]) = (0x0B40, 0x4682); // the start-up's REG_28, REG_73's reset value
         Bk4829::new(bus)
     };
-    let fm = |data| RxSetup { freq: mhz(144) + 39_000, narrow: false, am: false, rx_tone: 0, rx_tail: false, data, voice_off: 0 };
+    let fm = |data| RxSetup { freq: mhz(144) + 39_000, narrow: false, am: false, rx_tone: 0, rx_tail: false, data, voice_off: 0, soft: false };
     let mut b = fresh();
     chip::tune(&mut b, &fm(true));
     chip::rx_data(&mut b, chip::rx_data_bits(&fm(true)));
@@ -1436,6 +1436,40 @@ fn aprs_slot_tune_writes_the_data_rx_setup() {
     assert_eq!(r2b, [0x0500], "AM: stock's mode 6 only");
 }
 
+/// A radiosonde's frequency tunes in wide FM with the same data set-up as the APRS slot's, on the UHF chip: its signal
+/// reaches down to a few Hz, which the voice filters would take away. Its audio is 12 dB softer than stock's level.
+#[test]
+fn sonde_uses_the_data_setup() {
+    let mut b = Bk4829::new(RecBus::new());
+    let s = RxSetup { freq: mhz(403), narrow: false, am: false, rx_tone: 0, rx_tail: false, data: true, voice_off: 0, soft: true };
+    chip::tune(&mut b, &s);
+    chip::rx_data(&mut b, chip::rx_data_bits(&s));
+    let bus = b.release();
+    assert_eq!(bus.last(reg::AF_FILTERS), Some(chip::DATA_RX_AF));
+    assert_eq!(bus.last(reg::AF_GAIN), Some(0xB13F));
+    assert_eq!((bk4829::AF_GAIN_RX - 0xB13F) >> 4, 24, "only Gain2, by 24 half dB");
+    assert_eq!((bus.regs[0x28] & 1 << 8, bus.regs[0x73] & 1 << 4), (0, 1 << 4), "no noise gate, no AFC");
+    assert_eq!(ferrite_core::path::Sel::rx(s.freq).chip(), 1);
+    assert!(!ferrite_core::path::Sel::rx(s.freq).relay());
+}
+
+/// The sondes' softer audio never stays on a chip that goes on to something else, whichever order its retune takes, and
+/// is there again after it.
+#[test]
+fn soft_audio_goes_with_its_setup() {
+    let sonde = RxSetup { freq: mhz(403), data: true, soft: true, ..RX };
+    let slot = RxSetup { freq: mhz(433), ..RX };
+    assert!(!chip::light_ok(&sonde, &slot) && !chip::light_ok(&sonde, &RxSetup { soft: false, ..sonde }), "never the light retune");
+    for order in [chip::RxOrder::Full, chip::RxOrder::Changed] {
+        let mut b = Bk4829::new(RecBus::new());
+        chip::tune(&mut b, &slot);
+        for (was, next, level) in [(&slot, &sonde, chip::AF_GAIN_SOFT), (&sonde, &slot, bk4829::AF_GAIN_RX), (&slot, &sonde, chip::AF_GAIN_SOFT)] {
+            chip::rx_retune(&mut b, order, Some(was), next, None);
+            assert_eq!(b.read(reg::AF_GAIN), level, "{order:?} to {}", next.freq);
+        }
+    }
+}
+
 /// SND-16 (decision 583, ferrite#468, ferrite#630): 0 7 5 9 Off turns REG_28's noise gate (bit 8) off for voice FM,
 /// the register's other bits and REG_73's AFC kept; On (the default) puts it back; AM keeps the gate, and REG_2B
 /// never sees the flag. The APRS slot's data set-up has it off either way (APRS-55).
@@ -1449,7 +1483,7 @@ fn snd_16_noise_gate_off_for_voice() {
     let gate_off = chip::rx_voice_off(&ferrite_core::msg::AudioFilters { rx_gate: false, ..ferrite_core::msg::AudioFilters::STOCK });
     assert_eq!(gate_off, chip::RX_GATE_OFF);
     assert_eq!(chip::rx_voice_off(&ferrite_core::msg::AudioFilters::STOCK), 0, "On: stock's");
-    let voice = RxSetup { freq: mhz(145) + 49_500, narrow: false, am: false, rx_tone: 0, rx_tail: false, data: false, voice_off: gate_off };
+    let voice = RxSetup { freq: mhz(145) + 49_500, narrow: false, am: false, rx_tone: 0, rx_tail: false, data: false, voice_off: gate_off, soft: false };
     assert_eq!(chip::rx_data_bits(&voice), (true, false), "the gate off, AFC on");
     assert_eq!(chip::rx_af(&voice), None, "not a REG_2B bit");
     assert_eq!(chip::rx_data_bits(&RxSetup { am: true, ..voice }), (false, false), "AM keeps the gate");
@@ -1489,7 +1523,7 @@ fn tx_30_6_keyed_quiet_and_back() {
 #[test]
 fn rx_af_override_after_fm_tune() {
     let mut b = bk();
-    chip::tune(&mut b, &RxSetup { freq: mhz(145) + 49_500, narrow: false, am: false, rx_tone: 0, rx_tail: false, data: false, voice_off: 0 });
+    chip::tune(&mut b, &RxSetup { freq: mhz(145) + 49_500, narrow: false, am: false, rx_tone: 0, rx_tail: false, data: false, voice_off: 0, soft: false });
     assert_eq!(b.read(reg::AF_FILTERS), 0x0000);
     b.write(reg::AF_FILTERS, 0x0005);
     chip::rx_af_override(&mut b, 0x0700);
@@ -1764,7 +1798,7 @@ fn snd_15_receive_filters_off_on_voice() {
         b.release().regs[reg::AF_FILTERS as usize]
     };
     let both = chip::RX_HPF_OFF | chip::RX_DEEMPH_OFF;
-    let off = RxSetup { freq: VHF, narrow: false, am: false, rx_tone: 0, rx_tail: false, data: false, voice_off: both };
+    let off = RxSetup { freq: VHF, narrow: false, am: false, rx_tone: 0, rx_tail: false, data: false, voice_off: both, soft: false };
     let stock = RxSetup { voice_off: 0, ..off };
     assert_eq!(r2b(off), both);
     assert_eq!(r2b(RxSetup { voice_off: chip::RX_HPF_OFF, ..off }), chip::RX_HPF_OFF, "the high-pass alone");
@@ -1818,7 +1852,7 @@ fn snd_15_transmit_filters_off_on_voice() {
 /// the high-pass with a receive tone or tail, or the bits already as asked).
 #[test]
 fn snd_15_2_receive_filters_switch_live() {
-    let voice = RxSetup { freq: VHF, narrow: false, am: false, rx_tone: 0, rx_tail: false, data: false, voice_off: 0 };
+    let voice = RxSetup { freq: VHF, narrow: false, am: false, rx_tone: 0, rx_tail: false, data: false, voice_off: 0, soft: false };
     let switch = |was: RxSetup, off: u16, before: u16| {
         let mut b = bk();
         b.write(reg::AF_FILTERS, before);

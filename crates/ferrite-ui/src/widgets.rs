@@ -1851,7 +1851,7 @@ const SHORT_NAMES: &str =
 const SHORT_NAMES_HERE: &str = if crate::fonts::SBAR_SQUEEZE {
     "My station\0Stn\0Battery\0Batt\0Beacon\0Bcn\0Checks\0Test\0Confirm\0Conf\0Contacts\0Cont\0Digipeat\0Digi\0\
      Extend\0Ext\0Manual\0Help\0Mic gain\0Mic\0Offset\0Shift\0Ranges\0Range\0Recent\0HF\0\
-     RX tone\0Tone\0Reverse\0Rev\0Side+PTT\0Side\0Sounds\0Sound\0Update\0Upd\0Weather\0WX\0\
+     RX tone\0Tone\0Reverse\0Rev\0Side+PTT\0Side\0Sondes\0Sonde\0Sounds\0Sound\0Update\0Upd\0Weather\0WX\0\
      Menu nos\0Menu\0EDIT A\0EDIT\0EDIT B\0EDIT\0EDIT C\0EDIT\0Writing\0Link\0Permit\0TX\0"
 } else {
     "My station\0Station\0"

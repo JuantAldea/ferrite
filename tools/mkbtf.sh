@@ -12,6 +12,7 @@
 #                             #   power-on with Dry TX on (TX-48.1; decision 193 replaced the tx-dry build). To fit
 #                             #   in 948 KB (ferrite#523) it has no bench-extra tests (TERM-38.1: fsk, synthfsk)
 #   tools/mkbtf.sh tx-bench bench-extra   # target/ferrite-txbench-extra.btf: tx-bench with fsk and synthfsk
+#   tools/mkbtf.sh tx sonde   # target/ferrite-tx-sonde.btf: any build with the radiosondes (MENU 0 4 9, digimodes/urs41)
 #   tools/mkbtf.sh reader     # target/ferrite-reader.btf: the read-only reader image Ferrite Console backs a radio
 #                             #   up with (reader/, decision 264; replaced fw/apps/hwtest's). All of it runs from the
 #                             #   zero-wait flash (reader/memory.x checks), so no fast-flash audit.
@@ -37,7 +38,7 @@ case "$1" in
     tx-bench) name=ferrite-txbench build="fw --features tx-bench" ;; # tx + bench, Dry TX on at power-on
     reader) name=ferrite-reader build="fw-reader" elf=ferrite-reader ;;
     restorer) name=ferrite-restorer build="fw-restorer" elf=ferrite-restorer ;; # Back to stock without Ferrite (BACKUP-13)
-    *) echo "usage: $0 [bringup | tx | tx-bench | reader | restorer] [clock-24 | clock-48 | clock-96 | clock-144 | clock-192 | clock-240 | bench-extra | xl]" >&2; exit 2 ;;
+    *) echo "usage: $0 [bringup | tx | tx-bench | reader | restorer] [clock-24 | clock-48 | clock-96 | clock-144 | clock-192 | clock-240 | bench-extra | sonde | xl]" >&2; exit 2 ;;
 esac
 [ $# -gt 0 ] && shift # the variants after the build (POSIX sh: CI runs it under dash)
 for v in "$@"; do
@@ -55,6 +56,10 @@ case "$v" in
         # TERM-38.1: a bench build with the tests no tool calls (fsk, synthfsk); may not fit in 948 KB
         name="$name-extra"
         case "$build" in *--features*) build="$build,bench-extra" ;; *) build="$build --features bench-extra" ;; esac ;;
+    sonde)
+        # Radiosondes (digimodes/urs41/PLAN.md): MENU 0 4 9; off in every other build
+        name="$name-sonde"
+        case "$build" in *--features*) build="$build,sonde" ;; *) build="$build --features sonde" ;; esac ;;
     *) echo "unknown clock or variant: $v" >&2; exit 2 ;;
 esac
 done

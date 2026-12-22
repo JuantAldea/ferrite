@@ -156,6 +156,17 @@ impl Rows {
         Some(i)
     }
 
+    /// The DSP task: bytes that aren't a picture's (a radiosonde's frame, [`ROW_LEN`] at most), kept as [`Rows::put`] does.
+    #[cfg(feature = "sonde")]
+    pub fn put_bytes(&self, b: &[u8]) -> Option<u8> {
+        let i = (0..ROWS as u8).find(|&i| !self.is_held(i))?;
+        // SAFETY: not held: the DSP task's, as in `put`; u16s written as their bytes.
+        let to = unsafe { core::slice::from_raw_parts_mut(self.px[i as usize].get().cast::<u8>(), ROW_LEN) };
+        to.get_mut(..b.len())?.copy_from_slice(b);
+        self.held.fetch_or(1 << i, core::sync::atomic::Ordering::Release);
+        Some(i)
+    }
+
     /// Thread mode: held row `i` as the bytes its slot in flash gets (little-endian, as the radio's memory).
     pub fn bytes<R>(&self, i: u8, f: impl FnOnce(&[u8]) -> R) -> Option<R> {
         if i as usize >= ROWS || !self.is_held(i) {

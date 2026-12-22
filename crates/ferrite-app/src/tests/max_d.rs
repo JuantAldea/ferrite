@@ -240,8 +240,14 @@ fn dests() -> Vec<Dest> {
     ALL.iter().copied().chain(MENU0.iter().map(|m| m.1)).filter(|d| !matches!(d, Dest::Transmit | Dest::Emergency)).collect()
 }
 
+/// The screens the random operator opens: not the sonde screen, so that a seed does the same in every build (that screen has a
+/// random operator of its own, `fuzz_sonde_screen`).
+fn drawn() -> Vec<Dest> {
+    dests().into_iter().filter(|d| format!("{d:?}") != "Sondes").collect()
+}
+
 fn gen(g: &mut Rng, n: u32) -> Vec<Ev> {
-    let nd = dests().len() as u32;
+    let nd = drawn().len() as u32;
     (0..n)
         .map(|_| match g.below(26) {
             0..=6 => Ev::Tap(g.below(22) as u8),
@@ -284,7 +290,7 @@ impl Rig {
             }
             // (no key opens another screen while it transmits, nor the VFO's save form on a channel)
             Ev::Open(d) => {
-                let d = dests()[d as usize];
+                let d = drawn()[d as usize];
                 if self.app.radio.keyed.is_none() && !(matches!(d, Dest::SaveChannel) && self.app.slots[self.app.active as usize].on_channel()) {
                     self.open(d)
                 }

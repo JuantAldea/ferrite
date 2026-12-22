@@ -258,7 +258,8 @@ fn shrink(mut steps: Vec<Step>, want: &str) -> Vec<Step> {
 /// row (y 300-319) stale at step 159; it shows only with the sampled check, so it does not shrink (replay it with
 /// `FERRITE_MONKEY_SEED=3002`). All three seen once the talk permit's editor joined the jump list; 1's and 2001's
 /// steps fail on 0.9.9 without it too (upstream), 3002 hasn't been reproduced without it.
-const FOUND: &[u64] = &[1, 2001, 3002];
+/// 1002, with the radiosondes (their screen moves the jump list on): `found_acars_scroll_marks_after_star`.
+const FOUND: &[u64] = if cfg!(feature = "sonde") { &[1, 1002, 2001, 3002] } else { &[1, 2001, 3002] };
 
 fn monkey(first: u64, count: u64) {
     let only: Option<u64> = std::env::var("FERRITE_MONKEY_SEED").ok().map(|s| s.parse().expect("a seed number"));
@@ -463,4 +464,13 @@ fn acars_filter_clears_the_cue_not_the_rows() {
 fn event_gone_under_the_detail_page() {
     let detail = jump_names().position(|n| n == "C2 Event detail").expect("C2");
     found(&[Jump(detail), Wait(300), ClearLog, Wait(300)]);
+}
+
+/// Seed 1002 once the radiosondes (B28) joined the jump list: `*` (only messages with text) on the ACARS list leaves 99 px
+/// of the old scroll marks at its right edge (DISP-31). Upstream: the same steps fail without the radiosondes too.
+#[test]
+#[ignore = "upstream repaint bug, not fixed yet"]
+fn found_acars_scroll_marks_after_star() {
+    let a = jump_names().position(|n| n == "B26 ACARS").expect("B26");
+    found(&[Jump(a), Wait(300), Tap(Key::Star)]);
 }

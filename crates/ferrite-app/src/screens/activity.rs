@@ -26,6 +26,9 @@ pub enum Mode {
     Sat,
     /// ACARS (ACARS-11): the VHF chip on the chosen frequency, for the decoder.
     Acars,
+    /// Radiosondes: the UHF chip on the chosen frequency, for the decoder.
+    #[cfg(feature = "sonde")]
+    Sonde,
 }
 
 /// Where a scan stopped (SCAN-6, SCAN-19).
@@ -190,6 +193,11 @@ pub struct RadioUi {
     pub acars_scan: Option<crate::acars::Scan>,
     /// ACARS-3.2: the frequency picked when it is one of your own, as read from the store (0: not read yet).
     pub acars_own_f: Freq10,
+    /// The sonde screen's frequency (0: not chosen since power-on), and the one last sent to the Radio task (0: none).
+    #[cfg(feature = "sonde")]
+    pub sonde: Freq10,
+    #[cfg(feature = "sonde")]
+    pub sonde_sent: Freq10,
     pub lease_drops: u8,
     /// SAFE-22.1: the relay guard's refusals as last seen ([`LiveAll::relay_held`]).
     pub relay_held: u8,
@@ -245,6 +253,10 @@ impl RadioUi {
             acars_test: 0,
             acars_scan: None,
             acars_own_f: 0,
+            #[cfg(feature = "sonde")]
+            sonde: 0,
+            #[cfg(feature = "sonde")]
+            sonde_sent: 0,
             lease_drops: 0,
             relay_held: 0,
             zones: [0; 3],
@@ -374,6 +386,10 @@ impl App {
                 // ACARS-11: receive only; not in Low Power Mode (PWR-24.4: the capture runs throughout)
                 Screen::Acars(_) if self.low_power() => continue,
                 Screen::Acars(_) => Mode::Acars,
+                #[cfg(feature = "sonde")]
+                Screen::Sonde(_) if self.low_power() => continue, // as ACARS
+                #[cfg(feature = "sonde")]
+                Screen::Sonde(_) => Mode::Sonde,
                 Screen::Crossband(_) if self.radio.xb_on => Mode::Xb,
                 _ => continue,
             });
@@ -392,7 +408,7 @@ impl App {
     }
 
     /// TX-51 (HF-6, SCOPE-13, SAT-14; ferrite#131): automatic transmissions (APRS frames, KISS) wait while HF
-    /// mode, the band scope, the counter, tone search, the satellite screen or ACARS runs, also through a person's
+    /// mode, the band scope, the counter, tone search, the satellite screen, ACARS or the sonde screen runs, also through a person's
     /// key-up (which stops the mode meanwhile). Home's scope strip doesn't hold them (it stops for the key-up).
     pub fn auto_tx_paused(&self) -> bool {
         self.auto_tx_pause().is_some()
@@ -407,6 +423,8 @@ impl App {
             Mode::Tone => Some("tone search"),
             Mode::Sat => Some("satellites"),
             Mode::Acars => Some("ACARS"),
+            #[cfg(feature = "sonde")]
+            Mode::Sonde => Some("sondes"),
             _ => None,
         };
         name(self.radio.mode).or_else(|| self.screen_mode().and_then(name)).or_else(|| self.sat_open().then_some("satellites"))
@@ -500,6 +518,12 @@ impl App {
                 self.radio.lease_at = self.now;
             }
         }
+        // Radiosondes: likewise
+        #[cfg(feature = "sonde")]
+        if self.radio.mode == Mode::Sonde && self.sonde_freq() != self.radio.sonde_sent {
+            self.start_cmds(Mode::Sonde);
+            self.radio.lease_at = self.now;
+        }
         if fm && !self.radio.fm_on {
             let f = self.fm_freq();
             (self.radio.fm_on, self.radio.fm_sent, self.radio.fm_seek_at) = (true, f, None);
@@ -554,6 +578,12 @@ impl App {
                     self.out.push(RadioCmd::AcarsRx(f));
                 }
             }
+            #[cfg(feature = "sonde")]
+            Mode::Sonde => {
+                let f = self.sonde_freq();
+                self.radio.sonde_sent = f;
+                self.out.push(RadioCmd::SondeRx(f));
+            }
             Mode::Xb => {
                 super::xb::send_start(self);
                 self.radio.xb_log = Some(super::xb::XbLog { on: true, by: self.radio.xb_by, why: 0 }); // XB-20.6
@@ -595,6 +625,11 @@ impl App {
                 self.radio.acars_scan = None; // ACARS-12: a scan ends with the screen
                 self.radio.acars_own_f = 0; // ACARS-3.2: read again next time
                 self.out.push(RadioCmd::AcarsRx(0));
+            }
+            #[cfg(feature = "sonde")]
+            Mode::Sonde => {
+                self.radio.sonde_sent = 0;
+                self.out.push(RadioCmd::SondeRx(0));
             }
             Mode::Xb => {
                 self.out.push(RadioCmd::Crossband(None));

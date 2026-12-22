@@ -258,6 +258,8 @@ const BUDGET: &[(&str, u64)] = &[
     ("B25 SSTV", 130000),
     // the list drawn whole on opening (72,000 px measured Nov 24, 2026); the rows only when a message comes
     ("B26 ACARS", 90000),
+    // a sonde heard every second: its row, and the ages of the others (161,048 px measured Dec 22, 2026)
+    ("B28 Sondes", 202000),
     // the tone's part (240 x 44) and the reading as measured change with each carrier and each look (TSRCH-18)
     ("B15 Frequency counter", if cfg!(feature = "ui-rt950xl") { 250000 } else { 200000 }),
     // fox hunt: a live meter, every reading (the fake radio's change each 50 ms poll) redraws the level's digits and
@@ -338,6 +340,7 @@ const BUDGET_WIDE: &[(&str, u64)] = &[
     ("C12 Range presets", 121000),
     ("C13 Skip list", 121000),
     ("B26 ACARS", 123000),
+    ("B28 Sondes", 351000), // 280,064 px measured Dec 22, 2026
     ("C3b APRS traffic", 123000),
     // the RM-08's home under the bezel's taller bars (Dec 8, 2026): 1,371,304 px, over the RT-950's scaled 1,346,666;
     // 1,380,816 with receiving's green tab and frame (Dec 8, 2026: their own region, drawn as receiving starts and ends)
@@ -370,6 +373,7 @@ const BUDGET_XL: &[(&str, u64)] = &[
     ("B26 ACARS", 94000),
     // a page of whole messages, taller than the RT-950's: 57,600 px measured Dec 22, 2026
     ("C6 APRS chat", 60000),
+    ("B28 Sondes", 262000), // 209,520 px measured Dec 22, 2026
     ("C14 Waypoints", 149000),
     ("B6 Transmit", 17000),
     ("B14 Tone search", 71000),

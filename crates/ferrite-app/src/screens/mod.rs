@@ -47,6 +47,8 @@ macro_rules! redraw_box {
 }
 
 pub mod acars;
+#[cfg(feature = "sonde")]
+pub mod sonde;
 pub mod activity;
 pub mod advanced;
 pub mod alert;
@@ -247,6 +249,9 @@ pub enum Screen {
     Sstv(sstv::Sstv),
     /// ACARS messages (chapter 27b, on trial).
     Acars(acars::Acars),
+    /// Radiosondes heard (MENU 0 4 9).
+    #[cfg(feature = "sonde")]
+    Sonde(sonde::SondeScr),
     /// Fox hunt (MENU 0 4 7): the active slot's signal level, big, with its peak and history.
     Fox(fox::Fox),
 }
@@ -316,6 +321,8 @@ macro_rules! each {
             Screen::Sat($s) => $e,
             Screen::Sstv($s) => $e,
             Screen::Acars($s) => $e,
+            #[cfg(feature = "sonde")]
+            Screen::Sonde($s) => $e,
             Screen::Fox($s) => $e,
         }
     };

@@ -327,6 +327,19 @@ fn auto_tx_paused_follows_the_mode_screens() {
     }
 }
 
+/// The sonde screen likewise, as ACARS's (TX-51): a beacon would cut into the frame it listens for.
+#[cfg(feature = "sonde")]
+#[test]
+fn auto_tx_waits_for_the_sonde_screen() {
+    let mut t = app();
+    t.open(Dest::Sondes);
+    t.wait(100);
+    assert_eq!(t.app.auto_tx_pause(), Some("sondes"));
+    t.hold(Key::Exit);
+    t.wait(100);
+    assert!(!t.app.auto_tx_paused(), "home again");
+}
+
 /// SCAN-6: SIDE2 stops a scan on home with the slot on the scan's last hit (Return to "Last hit", 0 1 7 4) or where
 /// it started ("Start"), whatever hits came and went; the Radio task modelled as reporting each hit while held.
 #[test]

@@ -503,6 +503,8 @@ fn the_skip_list_on_a_full_radio() {
 /// store is as it was after a power cycle.
 #[test]
 fn keys_at_random() {
+    // (not the sonde screen: the same keys in every build. It has random keys of its own, ferrite-app's `fuzz_sonde_screen`)
+    let all: Vec<Dest> = ALL.iter().copied().filter(|d| format!("{d:?}") != "Sondes").collect();
     for (i, f) in [NONE, Z512, Z16, ONE, HIDDEN_1, LOCAL, HF_16].iter().enumerate() {
         let img = full(f).nor().image();
         let mut r = Rig::new(f, mount(SimFlash::from_image(&img)), Some(3999));
@@ -523,7 +525,7 @@ fn keys_at_random() {
                 last.clear();
             }
             let from = r.id();
-            let d = ALL[rnd(ALL.len() as u32) as usize];
+            let d = all[rnd(all.len() as u32) as usize];
             let what = match rnd(12) {
                 0 => format!("open {d:?}"),
                 1 | 2 => "knob".into(),

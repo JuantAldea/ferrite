@@ -209,6 +209,9 @@ impl Radio {
             sat::SAT_TUNED => SlotRx { freq: f, ..SlotRx::DEFAULT },
             // ACARS-11: narrow AM (ACARS's 25 kHz channels; the bench decoded through NAM).
             acars::ACARS_TUNED => SlotRx { freq: f, am: true, narrow: true, ..SlotRx::DEFAULT },
+            // Radiosondes: wide FM, the default squelch (only the screen shows it).
+            #[cfg(feature = "sonde")]
+            sonde::SONDE_TUNED => SlotRx { freq: f, ..SlotRx::DEFAULT },
             // HF mode on chip 1 (18-64 MHz): AM is the mode's own (Param::Mode 2); FM otherwise.
             // HF-10.3: HF mode's narrow FM comes as NFM
             _ => SlotRx { freq: f, am: self.hf.is_some_and(|h| h.mode == 2), narrow: self.hf.is_some_and(|h| h.mode == 1), ..SlotRx::DEFAULT },
@@ -217,10 +220,18 @@ impl Radio {
         // CAL-12: the chip tunes the word with the factory crystal trim; everything else keeps `f`.
         // APRS-55: the APRS slot's FM receive gets the data set-up; any other tune puts the voice one back.
         let data = (s as usize) < SLOTS && self.aprs_slots & 1 << s != 0 && !slot.am;
+        // (a sonde's signal needs it as much)
+        #[cfg(feature = "sonde")]
+        let data = data || s == sonde::SONDE_TUNED;
+        // (and not so loud that the converter cuts it off)
+        #[cfg(feature = "sonde")]
+        let soft = s == sonde::SONDE_TUNED;
+        #[cfg(not(feature = "sonde"))]
+        let soft = false;
         // SND-15: a slot's voice FM takes 0 8 8 8 and 0 8 8 9 (the chip keeps the high-pass in with a receive tone,
         // `radio_chip::rx_af`)
         let voice_off = self.voice_rx_off(s);
-        let setup = RxSetup { freq: self.sqcal.rx_word(f), narrow: slot.narrow, am: slot.am, rx_tone: slot.rx_tone, rx_tail: slot.rx_tail, data, voice_off };
+        let setup = RxSetup { freq: self.sqcal.rx_word(f), narrow: slot.narrow, am: slot.am, rx_tone: slot.rx_tone, rx_tail: slot.rx_tail, data, voice_off, soft };
         // SQL-1: stock's thresholds for this frequency and the slot's level (stock writes them at each receive
         // setup); only when they differ from what the chip has; before receive on (SQL-18.9).
         let regs = self.sqcal.regs(f, slot.sq);

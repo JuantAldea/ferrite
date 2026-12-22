@@ -97,6 +97,8 @@ mod cw;
 mod bcast;
 mod hf;
 mod acars;
+#[cfg(feature = "sonde")]
+mod sonde;
 mod sat;
 mod beep;
 mod counter;
@@ -380,6 +382,9 @@ struct Radio {
     sat: Option<sat::SatRun>,
     /// ACARS-11: the frequency the VHF chip listens on for the decoder while the ACARS screen is open.
     acars: Option<Freq10>,
+    /// Radiosondes: likewise the UHF chip while the sonde screen is open.
+    #[cfg(feature = "sonde")]
+    sonde: Option<Freq10>,
     /// HF-31, BCR-18: an SI4732 seek running (HF mode's or FM broadcast's), polled by the tick (MODE-7: no command
     /// waits for it).
     seek: Option<SiSeek>,
@@ -900,6 +905,15 @@ fn start_chips(r: &mut Radio) {
 }
 
 impl Radio {
+    /// Whether a decoder's screen has the chips: ACARS's, or the sondes'.
+    fn listens(&self) -> bool {
+        #[cfg(feature = "sonde")]
+        if self.sonde.is_some() {
+            return true;
+        }
+        self.acars.is_some()
+    }
+
     /// The main loop's wait, before the lease check (ferrite#465: what never waits kept out of the task's state
     /// machine): Battery Save's next phase change, and (awake) the next tick, which it also returns.
     #[inline(never)]
@@ -908,7 +922,7 @@ impl Radio {
         // SCAN-21: a fast scan step's end ticks on time too (on the 10 ms tick alone a step waited for the next), but
         // only a due time still ahead of the last tick's start, and never within MIN_GAP_MS of its end
         // (`scan::tick_wake`, decision 165: a due time the tick didn't move woke it every 1 ms and hung the radio).
-        let tick_at = (!self.save.asleep() || self.kept() != 0 || self.hf.is_some() || self.sat.is_some() || self.acars.is_some() || self.fm.is_some() || self.seek.is_some()).then(|| {
+        let tick_at = (!self.save.asleep() || self.kept() != 0 || self.hf.is_some() || self.sat.is_some() || self.listens() || self.fm.is_some() || self.seek.is_some()).then(|| {
             let period = if self.busy() { TICK_MS } else { POLL_MS };
             crate::tasks::dsp::TICK_PERIOD_MS.store(period as u32, core::sync::atomic::Ordering::Relaxed); // APRS-56.4
             // SCAN-29.1, WATCH-17.7: a scan's stop or a watch's slot just tuned is read the moment it has settled
@@ -1081,6 +1095,8 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             hf_resume: false,
             sat: None,
             acars: None,
+            #[cfg(feature = "sonde")]
+            sonde: None,
             seek: None,
             counter: None,
             tsearch: None,

@@ -647,7 +647,7 @@ impl Sim {
         let kind = if t.0 < SLOTS { self.kind[n as usize] } else { 0 };
         let am = kind & 2 != 0;
         let data = t.0 == C && self.held() && !am;
-        RxSetup { freq: [14_600_000, 44_600_000][n as usize & 1] + t.1 as u32 * 1250, narrow: kind & 1 != 0, am, rx_tone: if kind & 4 != 0 { 885 } else { 0 }, rx_tail: kind & 8 != 0, data, voice_off: self.voice_rx_off(t.0, self.excl) }
+        RxSetup { freq: [14_600_000, 44_600_000][n as usize & 1] + t.1 as u32 * 1250, narrow: kind & 1 != 0, am, rx_tone: if kind & 4 != 0 { 885 } else { 0 }, rx_tail: kind & 8 != 0, data, voice_off: self.voice_rx_off(t.0, self.excl), soft: false }
     }
 
     /// `tune_start` and `tune_finish`: chip `n` to `want`, when it changes; the owner sets up again

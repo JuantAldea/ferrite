@@ -11,6 +11,8 @@ description = "Ferrite's SPI-flash store: a fixed memory map of settings (A/B), 
 # The simulated NOR flash (with power cuts): the simulator and the tests. The firmware turns it off.
 default = ["std"]
 std = []
+# Radiosondes: the store hands on the sondes heard, kept in RAM beside it.
+sonde = ["ferrite-app/sonde"]
 
 [dependencies]
 ferrite-core.workspace = true

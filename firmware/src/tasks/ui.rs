@@ -742,6 +742,8 @@ pub async fn task() {
     let mut decode = super::decode::Decode::new();
     let mut sstv = super::sstv::Sstv::new();
     let mut acars = super::acars::Acars::new();
+    #[cfg(feature = "sonde")]
+    let mut sonde = super::sonde::Sonde::new();
     // MODE-6: the command taken from the App that the Radio task's channel had no room for; it goes first.
     let mut held: Option<RadioCmd> = None;
     // LINK-38: when the screen was last drawn, and whether input since wants it drawn now.
@@ -1199,6 +1201,11 @@ pub async fn task() {
             // ACARS-11: every turn while it decodes, or a frame waits
             if house || acars.due(app, &live) {
                 acars.poll(app, store, &live);
+            }
+            // Radiosondes: when the decoder is to start or stop, or a frame waits
+            #[cfg(feature = "sonde")]
+            if house || sonde.due(app, &live) {
+                sonde.poll(app, store, &live);
             }
         }
         sec!(2); // aprs, decode

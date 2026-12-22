@@ -670,6 +670,12 @@ pub trait Data {
         None
     }
 
+    /// The radiosondes heard, in RAM (None: not kept here).
+    #[cfg(feature = "sonde")]
+    fn sonde(&self) -> Option<&crate::sonde::SondeLive> {
+        None
+    }
+
     /// The event log, newest first.
     fn events(&self) -> u16 {
         0

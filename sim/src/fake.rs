@@ -74,6 +74,9 @@ enum Fake {
     Sat { up: Freq10 },
     /// ACARS (ACARS-11): the VHF chip on this frequency.
     Acars(Freq10),
+    /// Radiosondes: the UHF chip on this frequency.
+    #[cfg(feature = "sonde")]
+    Sonde(Freq10),
 }
 
 /// Carriers the scope and counter "hear": frequency and level (dBm).
@@ -185,6 +188,11 @@ pub struct FakeRadio {
     same: Option<SameDecoded>,
     /// When the fake pager system last sent (seconds of fake time).
     paged_at: f32,
+    /// The fake radiosonde's last frame (s), and how many it has sent.
+    #[cfg(feature = "sonde")]
+    sonde_at: f32,
+    #[cfg(feature = "sonde")]
+    sondes: u16,
     /// An APRS packet going out on this slot until this time (s): the TX LED and keyed state for a moment.
     burst: Option<(u8, f32)>,
     /// DTMF-3's timing ([`RadioCmd::DtmfTiming`]: ms, delay in 10 ms) and a dialled sequence being sent until this
@@ -213,6 +221,10 @@ impl FakeRadio {
         FakeRadio {
             live,
             paged_at: 0.0,
+            #[cfg(feature = "sonde")]
+            sonde_at: 0.0,
+            #[cfg(feature = "sonde")]
+            sondes: 0,
             quiet: false,
             hint: None,
             fox: None,
@@ -498,6 +510,10 @@ impl FakeRadio {
             RadioCmd::Crossband(None) => self.set(Fake::Off),
             RadioCmd::SatRx(0) | RadioCmd::AcarsRx(0) => self.set(Fake::Off),
             RadioCmd::AcarsRx(f) => self.set(Fake::Acars(f)),
+            #[cfg(feature = "sonde")]
+            RadioCmd::SondeRx(0) => self.set(Fake::Off),
+            #[cfg(feature = "sonde")]
+            RadioCmd::SondeRx(f) => self.set(Fake::Sonde(f)),
             RadioCmd::SatRx(_) if !matches!(self.mode, Fake::Sat { .. }) => self.set(Fake::Sat { up: 0 }),
             RadioCmd::SatUp(f) => {
                 if let Fake::Sat { up } = &mut self.mode {
@@ -545,6 +561,22 @@ impl FakeRadio {
         let mut p = Page { capcode, baud, function, numeric: function == 0, len: text.len() as u8, text: [0; PAGE_TEXT] };
         p.text[..text.len()].copy_from_slice(text);
         Some(p)
+    }
+
+    /// The fake radiosonde: while the radio listens on 403.000, the sample's rising one goes on, a frame a second, as the
+    /// DSP task's receiver would hand them to the UI task.
+    #[cfg(feature = "sonde")]
+    pub fn take_sonde(&mut self) -> Option<[u8; urs41::STANDARD]> {
+        if !matches!(self.live.mode, ModeLive::Sonde { freq, open: true, .. } if freq == mhz(403)) {
+            self.sonde_at = self.now;
+            return None;
+        }
+        if self.now - self.sonde_at < 1.0 {
+            return None;
+        }
+        self.sonde_at += 1.0;
+        self.sondes += 1;
+        Some(ferrite_app::sonde::sample::rising(ferrite_app::sonde::sample::LAST + self.sondes))
     }
 
     /// While a slot sits on a weather channel, a warning comes 8 s in (once per visit).
@@ -660,6 +692,11 @@ impl FakeRadio {
                 ModeLive::Sat { rssi, open: rssi > -100 }
             }
             Fake::Acars(freq) => ModeLive::Acars { freq, rssi: -110, open: false },
+            // (the relay holds the UHF chip's antenna path on HF: the radio doesn't listen then)
+            #[cfg(feature = "sonde")]
+            Fake::Sonde(_) if self.path.relay() => ModeLive::Sonde { freq: 0, rssi: -127, open: false },
+            #[cfg(feature = "sonde")]
+            Fake::Sonde(freq) => ModeLive::Sonde { freq, rssi: -94, open: true },
         };
         // Transmit: speech, the mic level wandering 30-85%.
         if self.live.tx.keyed {

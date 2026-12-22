@@ -80,7 +80,11 @@ pub fn needs(app: &crate::App, alarm: bool, phone_send: bool) -> Needs {
     Needs {
         // decision 442: the fixed position stands in; decision 549: so does a phone position beacons may send
         aprs: app.aprs_positions() && (c.mode() != 0 || c.after_voice) && !set.fixed_on && !phone_send,
+        #[cfg(not(feature = "sonde"))]
         screen: matches!(app.screen(), crate::Screen::Gps(_)),
+        // (the sonde screen gives the way there: the fixed position does as well, as for the satellites)
+        #[cfg(feature = "sonde")]
+        screen: matches!(app.screen(), crate::Screen::Gps(_)) || matches!(app.screen(), crate::Screen::Sonde(_)) && !set.fixed_on,
         alarm,
         clock: set.clock_gps,
         sat: app.sat_open() && !set.fixed_on,
@@ -148,6 +152,11 @@ pub fn auto_step(app: &mut crate::App, data: &dyn Data, alarm: bool, now: u32) {
 pub fn demand(app: &crate::App, data: &dyn Data, alarm: bool, now_ms: u32) -> GpsDemand {
     use crate::screens::gps::Page;
     let mut watch = alarm || matches!(app.screen(), crate::Screen::Gps(_));
+    // the way to a sonde: a balloon isn't followed on a minute-old fix
+    #[cfg(feature = "sonde")]
+    {
+        watch |= matches!(app.screen(), crate::Screen::Sonde(_));
+    }
     let sky = matches!(app.screen(), crate::Screen::Gps(g) if matches!(g.page, Page::Position | Page::Satellites));
     let (mut track, mut beacon_at) = (false, None);
     if app.aprs_positions() {

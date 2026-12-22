@@ -141,6 +141,9 @@ fn shot_home(layout: u8, theme: u8, color: u8) -> Vec<u32> {
 fn every_golden_has_its_test() {
     let me = include_str!("golden.rs");
     let mut known: Vec<String> = jump_names().enumerate().map(|(i, n)| format!("{:03}-{}", i, slug(&n))).collect();
+    if !cfg!(feature = "sonde") {
+        known.push(format!("{:03}-b28-sondes", jump_names().count())); // the last on the jump list, with the feature
+    }
     let mut globs: Vec<Vec<&str>> = Vec::new();
     for line in me.lines().filter(|l| l.contains("check(") || l.contains("let name = ")) {
         for lit in line.split('"').skip(1).step_by(2) {
@@ -878,6 +881,37 @@ fn boot_screen_with_a_failed_check_matches_its_golden() {
     if let Some(f) = check("boot-failed-check", &px) {
         panic!("{f}");
     }
+}
+
+/// Radiosondes (MENU 0 4 9): a sonde going up, one coming down, one without a GPS fix, an encrypted one, and the empty
+/// list with nothing heard and with the radio on HF.
+#[cfg(feature = "sonde")]
+#[test]
+fn sondes_match_their_goldens() {
+    use ferrite_app::chan::ChannelStore;
+    use ferrite_core::keys::Key;
+    let at = jump_names().position(|n| n.ends_with("Sondes")).expect("Sondes in the jump list");
+    let mut failures = Vec::new();
+    let mut r = Radio::new();
+    r.sim.jump(at);
+    r.wait(1000);
+    r.press(Key::Menu);
+    for name in ["up", "down", "no-fix", "encrypted"] {
+        r.wait(1000);
+        failures.extend(check(&format!("sonde-{name}"), &r.sim.screen_rgb()));
+        r.press(Key::Right);
+    }
+    r.press(Key::Exit);
+    r.press(Key::Right); // off the one sending
+    r.sim.store().data().sonde().expect("sondes built in").clear();
+    r.wait(1000);
+    failures.extend(check("sonde-none", &r.sim.screen_rgb()));
+    r.press(Key::Exit);
+    r.sim.app_mut().set_vfo(0, ferrite_core::freq::mhz(28));
+    r.sim.jump(at);
+    r.wait(1000);
+    failures.extend(check("sonde-hf", &r.sim.screen_rgb()));
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// The RM-08's Bluetooth group (MENU 0 3 9) and its device pages, with the module on and two devices found and one

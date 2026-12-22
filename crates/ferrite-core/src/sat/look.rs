@@ -82,6 +82,24 @@ impl Observer {
         Look { az, el, range, rate }
     }
 
+    /// Where a place on or over the earth is: latitude and longitude in 1e-7 degree, height in metres (a sonde's). Its
+    /// range rate is left 0.
+    #[cfg(feature = "sonde")]
+    pub fn look_at(&self, lat_e7: i32, lon_e7: i32, alt_m: i32) -> Look {
+        let to = Observer::new(lat_e7, lon_e7, alt_m).xyz;
+        let [dx, dy, dz] = [0, 1, 2].map(|i| to[i] - self.xyz[i]);
+        let south = self.sl * self.co * dx + self.sl * self.so * dy - self.cl * dz;
+        let east = -self.so * dx + self.co * dy;
+        let up = self.cl * self.co * dx + self.cl * self.so * dy + self.sl * dz;
+        let az = deg(atan2(east, -south));
+        Look {
+            az: if az < 0.0 { az + 360.0 } else { az },
+            el: deg(atan2(up, sqrt(south * south + east * east))),
+            range: sqrt(dx * dx + dy * dy + dz * dz),
+            rate: 0.0,
+        }
+    }
+
     /// The sun's azimuth and elevation in degrees at UTC `unix` (the Astronomical Almanac's low-precision formula,
     /// about 0.01° in the sun's place; SAT-19 needs a degree).
     pub fn sun(&self, unix: u32) -> (f32, f32) {
@@ -264,6 +282,32 @@ mod tests {
         assert_eq!(point16(212.0), "SSW");
         assert_eq!(point16(359.0), "N");
         assert_eq!(point8(225.0), "SW");
+    }
+
+    /// A place on or over the earth: straight up, straight down, level to the four sides, across 180° of longitude, and
+    /// a sonde far off, low over the horizon.
+    #[cfg(feature = "sonde")]
+    #[test]
+    fn look_at_an_earth_fixed_place() {
+        let near = |l: Look, az: f32, el: f32, km: f32| {
+            let turn = ((l.az - az + 540.0) % 360.0 - 180.0).abs();
+            assert!(turn < 0.2 && (l.el - el).abs() < 0.2 && (l.range - km).abs() < 0.02 * km, "{l:?}, not {az} {el} {km}");
+        };
+        let me = Observer::new(453_000_000, -756_000_000, 100);
+        let up = me.look_at(453_000_000, -756_000_000, 30_100);
+        assert!(up.el > 89.9 && (up.range - 30.0).abs() < 0.01, "{up:?}");
+        assert!(me.look_at(453_000_000, -756_000_000, -900).el < -89.0);
+        // 0.1 degree of latitude is 11.11 km; of longitude here 7.84 km
+        near(me.look_at(454_000_000, -756_000_000, 100), 0.0, -0.05, 11.11);
+        near(me.look_at(452_000_000, -756_000_000, 100), 180.0, -0.05, 11.11);
+        near(me.look_at(453_000_000, -755_000_000, 100), 90.0, -0.04, 7.84);
+        near(me.look_at(453_000_000, -757_000_000, 100), 270.0, -0.04, 7.84);
+        near(me.look_at(454_000_000, -756_000_000, 11_210), 0.0, 44.95, 15.71);
+        // over the date line, on the equator
+        let east = Observer::new(0, 1_799_500_000, 0);
+        near(east.look_at(0, -1_799_500_000, 0), 90.0, -0.05, 11.13);
+        // 3 degrees north, 30 km up: 333 km off, and the earth's curve takes it down from 5.1 degrees to 3.6
+        near(me.look_at(483_000_000, -756_000_000, 30_000), 0.0, 3.6, 335.0);
     }
 
     /// SAT-8: Doppler's signs on each side.

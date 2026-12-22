@@ -268,6 +268,9 @@ pub struct Sample {
     /// Tests (`screens::cov::walk`): 1 no records at all, 2 every record at its widest.
     #[cfg(test)]
     pub extreme: Cell<u8>,
+    /// The made-up radiosondes, heard just before power-on.
+    #[cfg(feature = "sonde")]
+    pub sonde: crate::sonde::SondeLive,
 }
 
 /// A channel's position as set since: its number and the position (None: cleared).
@@ -302,6 +305,8 @@ impl Sample {
     pub fn new() -> Self {
         let s = Self::blank();
         crate::acars::sample::feed(&s.acars, usize::MAX, crate::acars::FREQS[0], 0);
+        #[cfg(feature = "sonde")]
+        crate::sonde::sample::feed(&s.sonde, 0);
         // APRS-59: Traffic's made-up packets, at their ages before the start
         let t = &s.aprs.traffic;
         for &(ago_s, kind, src, to, text, times) in &TRAFFIC {
@@ -370,6 +375,8 @@ impl Sample {
             acars: crate::acars::AcarsLive::new(),
             #[cfg(test)]
             extreme: Cell::new(0),
+            #[cfg(feature = "sonde")]
+            sonde: crate::sonde::SondeLive::new(),
         }
     }
 
@@ -664,6 +671,11 @@ impl Data for Sample {
             return None;
         }
         Some(&self.acars)
+    }
+
+    #[cfg(feature = "sonde")]
+    fn sonde(&self) -> Option<&crate::sonde::SondeLive> {
+        Some(&self.sonde)
     }
 
     fn traffic(&self) -> Option<&crate::aprs_traffic::Traffic> {

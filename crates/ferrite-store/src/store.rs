@@ -2774,6 +2774,10 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
     fn acars(&self) -> Option<&ferrite_app::acars::AcarsLive> {
         self.extra.acars()
     }
+    #[cfg(feature = "sonde")]
+    fn sonde(&self) -> Option<&ferrite_app::sonde::SondeLive> {
+        self.extra.sonde()
+    }
     fn stations(&self) -> u16 {
         self.extra.stations()
     }

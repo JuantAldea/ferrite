@@ -2,6 +2,8 @@
 //! the input sampler that feeds the UI.
 
 pub mod acars;
+#[cfg(feature = "sonde")]
+pub mod sonde;
 pub mod aprs;
 pub mod decode;
 pub mod dsp;

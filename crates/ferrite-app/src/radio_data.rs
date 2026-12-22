@@ -16,6 +16,9 @@ pub struct RadioData {
     pub aprs: AprsLive,
     /// ACARS (chapter 27b): the messages heard since power-on.
     pub acars: crate::acars::AcarsLive,
+    /// The radiosondes heard since power-on.
+    #[cfg(feature = "sonde")]
+    pub sonde: crate::sonde::SondeLive,
     callsign: Cell<Buf<10>>,
     /// The GPS as the screens read it: the UI task feeds it the GPS task's watches.
     pub gps: GpsData,
@@ -53,6 +56,8 @@ impl RadioData {
                 aprs => |q| AprsLive::init_at(q),
                 // All zero (`Log::new`, an unborrowed RefCell): a memset.
                 acars: (const { crate::acars::AcarsLive::new() }),
+                #[cfg(feature = "sonde")]
+                sonde: (const { crate::sonde::SondeLive::new() }), // all zero too
                 callsign: Cell::new(Buf::new()),
                 gps: GpsData::new(),
                 ver: Cell::new(0),
@@ -103,6 +108,11 @@ impl Data for RadioData {
 
     fn acars(&self) -> Option<&crate::acars::AcarsLive> {
         Some(&self.acars)
+    }
+
+    #[cfg(feature = "sonde")]
+    fn sonde(&self) -> Option<&crate::sonde::SondeLive> {
+        Some(&self.sonde)
     }
 
     fn stations(&self) -> u16 {

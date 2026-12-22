@@ -28,6 +28,7 @@ The fuzz targets live in `ferrite/fuzz/`, a workspace of its own. They are not p
 - `tools/fuzz.sh seeds` rebuilds the corpora (the first run does it on its own).
 - They come from the TNC2 test packets: `digimodes/uaprs/tests/spec_packets.txt`, and when present the test data's `aprs/*.hex` (the WA8LMF CD and the APRS suite) and `fx25/msgs.txt`.
 - ACARS's come from the sample traffic (`ferrite_app::acars::sample`) and, when present, the test data's `acars/*.wav` in 3 s windows at their own rate.
+- The radiosondes' come from the made-up sondes (`ferrite_app::sonde::sample`), as frames and as audio.
 - The test data: `TESTDATA` if set, else `../testdata-private` if present, else `../testdata` (the public FerriteFW/testdata; its `fetch/all.sh` adds the WA8LMF CD).
 - `fuzz/src/bin/seeds.rs` turns each packet into every target's format: AX.25 bytes, KISS, HDLC bits, FX.25 blocks and bit streams, and AFSK audio at 24 kHz.
 
@@ -46,6 +47,8 @@ The fuzz targets live in `ferrite/fuzz/`, a workspace of its own. They are not p
 | `acars` | ACARS frames through `ferrite_core::acars::parse` and the RAM log (copies, joined blocks, the text pool) |
 | `acars_audio` | the ACARS receiver (`ferrite_core::acarsrx`) on any audio at 12 to 48 kHz, in blocks; every frame it gives into the screen |
 | `acars_screen` | the ACARS screen: frames heard (raw, or built with a good CRC), keys, the knob, time, the radio's state, `*` and `#`; every message's page drawn |
+| `sonde_frame` | RS41 radiosonde frames into the list the sonde screen shows: 320 or 518 bytes as heard, and frames built whole from blocks of any number, length and content |
+| `sonde_audio` | the RS41 receiver (`digimodes/urs41`, in the radio's decoder slot) on any audio at 24 kHz; every frame it gives into the list |
 | `aprs_screen` | APRS to the screen on the radio's own records (ferrite#73): frames through the APRS task's receive path, the store's queue (heard rows, messages, the log), power cycles (the heard list restored from its rows), keys, the knob, time and every APRS screen drawn; seeded with DMR radios' beacon shapes |
 
 ## A crash

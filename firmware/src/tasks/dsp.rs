@@ -133,6 +133,10 @@ pub static SSTV_TX: Signal<M, ferrite_core::sstv::Send> = Signal::new();
 pub static SSTV_STOP: AtomicBool = AtomicBool::new(false);
 pub static SSTV_DONE: Signal<M, bool> = Signal::new();
 pub static SSTV_FRAME: AtomicU32 = AtomicU32::new(0);
+/// Radiosondes: frames heard, to the UI task: the row of `ferrite_core::sstv::ROW_RING` each is held in (the SSTV screen
+/// and the sonde screen are never open together, so the ring is free) and its bytes.
+#[cfg(feature = "sonde")]
+pub static SONDE_RX: Channel<M, (u8, u16), 3> = Channel::new();
 /// Pages heard, to the UI task (DEC-7): two deep, 144 B.
 pub static PAGES: Channel<M, Page, 2> = Channel::new();
 /// DEC-25: the CW decoder's characters, to the Radio task, which puts them on the slot it named ([`DspCmd::Cw`]).
@@ -456,6 +460,8 @@ fn feed(slot: &mut Decoder, x: &[i16], level: u16, heard: &mut bool, since_cap: 
         Found::SstvStart(_) | Found::SstvLine(..) | Found::SstvEnd(_) => sstv_found(f),
         Found::Acars(b) => frame_found(b, true),
         Found::Cw(c) => cw_found(c),
+        #[cfg(feature = "sonde")]
+        Found::Sonde(b) => sonde_found(b),
     });
     let at = since_cap.map(|s| s * 1_000 / ferrite_core::decoders::RATE_HZ);
     if let Some(s) = since_cap {
@@ -509,6 +515,21 @@ fn miss_found(m: &uafsk::Miss, level: u16) {
     let _ = APRS_RX.try_send(Heard::Miss(*m, level)); // only for the log: a full queue skips it
 }
 
+#[cfg(feature = "sonde")]
+#[inline(never)]
+fn sonde_found(b: &[u8]) {
+    use ferrite_core::sstv::ROW_RING;
+    FRAMES.fetch_add(1, Relaxed);
+    let Some(i) = ROW_RING.put_bytes(b) else {
+        DROPPED.fetch_add(1, Relaxed); // every place still waiting to be read
+        return;
+    };
+    if SONDE_RX.try_send((i, b.len() as u16)).is_err() {
+        ROW_RING.free(i);
+        DROPPED.fetch_add(1, Relaxed);
+    }
+}
+
 /// SSTV-2: the decoder's news to the UI task; a row into the ring first. A full queue drops it (the picture keeps
 /// a gap).
 #[inline(never)]
@@ -548,6 +569,9 @@ pub async fn task() {
     let (mut aprs, mut running) = (DecoderKind::Off, DecoderKind::Off);
     // SSTV-1, ACARS-11: the SSTV or ACARS screen has the slot while it's open
     let (mut sstv, mut acars) = (false, false);
+    // Radiosondes: likewise the sonde screen
+    #[cfg(feature = "sonde")]
+    let mut sonde = false;
     // DEC-25: the slot heard for the CW decoder (CW_NONE: none, or 0 4 6 off), and the one it decodes now
     let (mut cw, mut cw_on) = (ferrite_core::msg::CW_NONE, ferrite_core::msg::CW_NONE);
     // LINK-13.4: receive audio for the PC, coded from the same samples the decoder gets (the `AUDIO` mode: 0 none, 1
@@ -586,10 +610,12 @@ pub async fn task() {
         };
         match select4(DSP.receive(), half, select(AFSK_TX.go.wait(), SSTV_TX.wait()), test).await {
             Either4::First(DspCmd::SstvForce(vis)) => slot.sstv_force(vis, sstv_found),
-            Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_) | DspCmd::Cw(_))) => {
+            Either4::First(cmd) => {
                 match cmd {
                     DspCmd::Sstv(on) => sstv = on,
                     DspCmd::Acars(on) => acars = on,
+                    #[cfg(feature = "sonde")]
+                    DspCmd::Sonde(on) => sonde = on,
                     DspCmd::Cw(s) => cw = s,
                     DspCmd::Decoder(k) => aprs = k,
                     DspCmd::Audio(mode) => {
@@ -633,6 +659,8 @@ pub async fn task() {
                 // (`Decoder::set`: never built here, or this poll's frame holds a whole decoder)
                 // ACARS-11: likewise ACARS's (SSTV first: the two screens are never open together)
                 let claim = if sstv { Claim::Sstv } else if acars { Claim::Acars } else { Claim::None };
+                #[cfg(feature = "sonde")]
+                let claim = if claim == Claim::None && sonde { Claim::Sonde } else { claim };
                 if claim != slot.claim() {
                     slot.set(claim, DecoderKind::Off);
                     running = DecoderKind::Off;

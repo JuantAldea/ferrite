@@ -2262,6 +2262,7 @@ fn settings_golden() {
         let _ = writeln!(out, "-- end {}", state(&r.app));
     }
 
+    let out = without_sondes(out);
     // The RM-08's own: its Bluetooth group (MENU 0 3 9) adds rows the RT-950 hasn't got.
     let name = if cfg!(feature = "bt-audio") { "src/term/settings-rm08.golden" } else { "src/term/settings.golden" };
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
@@ -2278,6 +2279,24 @@ fn settings_golden() {
         let line = want.lines().zip(out.lines()).position(|(a, b)| a != b).unwrap_or(0);
         panic!("settings differ from {} at line {} (written: {})", path.display(), line + 1, new.display());
     }
+}
+
+/// The goldens are a build's without the radiosondes: their row (MENU 0 4 9, a screen and no setting) is left out, each
+/// command that names it with its answer.
+fn without_sondes(s: String) -> String {
+    if !cfg!(feature = "sonde") {
+        return s;
+    }
+    let mut answer = false;
+    s.lines()
+        .filter(|l| {
+            if l.starts_with("> ") {
+                answer = l.contains("0 4 9");
+            }
+            !answer && !l.contains("0 4 9") && !l.contains("[4, 9]")
+        })
+        .flat_map(|l| [l, "\n"])
+        .collect()
 }
 
 /// The goldens are the RT-950's: on a landscape screen (the RM-08) everything must match but what the fixed supply

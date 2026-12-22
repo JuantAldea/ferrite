@@ -36,6 +36,8 @@ screen-mirror = ["ferrite-ui/tee"]
 # its menu group and its terminal `bt`. On with radio-rm08 only; a feature of its own so the shared code names
 # no radio (as usb-audio).
 bt-audio = ["ferrite-core/bt-audio", "ferrite-app/bt-audio"]
+# Radiosondes: RS41s received and decoded on the UHF chip, their screen at MENU 0 4 9 (digimodes/urs41). Off by default.
+sonde = ["ferrite-core/sonde", "ferrite-app/sonde", "ferrite-store/sonde"]
 # The bench radio's build (decision 193): the full-power transmit build with the bench commands, starting every
 # power-on with Dry TX on (TX-48.1: the PA drive held at 0 until turned off by hand at 0 8 8 5), so the SDR bench
 # keys it dry and a real-power key-up is a deliberate step. Replaced the tx-dry build (the PA held at 0 at build

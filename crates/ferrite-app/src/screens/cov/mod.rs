@@ -57,6 +57,8 @@ mod scan;
 mod scanlists;
 mod scope;
 mod setup;
+#[cfg(feature = "sonde")]
+mod sonde;
 mod status;
 mod text;
 mod tones;

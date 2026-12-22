@@ -14,7 +14,7 @@ set -eu
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 OUT="$ROOT/target/fuzz"
-TARGETS="aprs_parse ax25_frame kiss fx25_block fx25_bits hdlc_bits afsk_audio aprs_live acars acars_audio acars_screen chip_owner aprs_screen"
+TARGETS="aprs_parse ax25_frame kiss fx25_block fx25_bits hdlc_bits afsk_audio aprs_live acars acars_audio acars_screen sonde_frame sonde_audio chip_owner aprs_screen"
 TESTDATA=$(tools/testdata.sh) # TESTDATA, ../testdata-private or ../testdata
 
 seeds() {
@@ -46,6 +46,7 @@ for t in $TARGETS; do
     max=8192
     [ "$t" = afsk_audio ] && max=65536
     [ "$t" = acars_audio ] && max=262144 # 5 s at 24 kHz: a burst is about half a second
+    [ "$t" = sonde_audio ] && max=131072 # two short frames at 24 kHz
     mkdir -p "$OUT/corpus/$t"
     echo "fuzz $t: ${SECONDS_EACH}s, $JOBS jobs"
     if ! cargo fuzz run --target-dir "$OUT" "$t" "$OUT/corpus/$t" -- \

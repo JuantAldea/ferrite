@@ -32,6 +32,8 @@ radio-rm08 = ["ferrite-core/radio-rm08", "ferrite-ui/radio-rm08", "cat", "bt-aud
 cat = ["ferrite-core/cat"]
 # The dual-mode Bluetooth audio module (the RM-08's): its Link status row and the terminal's `bt`.
 bt-audio = ["ferrite-core/bt-audio"]
+# Radiosondes (RS41): the screen at MENU 0 4 9 (`screens/sonde.rs`), the radio's mode for it, the sondes heard. Off by default.
+sonde = ["ferrite-core/sonde", "dep:urs41"]
 # The remote head on the RM-08's USB (LINK-13.2, LINK-82): whether its mic plays into the transmitter (a remote key-up
 # from the cable's session) and the link's speaker mute (`SPEAKER`, STATE's flag). On with radio-rm08 only.
 usb-head = []
@@ -41,6 +43,7 @@ ufmt.workspace = true
 ferrite-core.workspace = true
 ferrite-ui.workspace = true
 uaprs.workspace = true # smart beaconing (APRS-24)
+urs41 = { workspace = true, optional = true } # the made-up sondes (`sonde::sample`)
 
 [dev-dependencies]
 ferrite-ui = { workspace = true, features = ["std", "clipcheck", "contrast", "tee"] }

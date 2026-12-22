@@ -87,7 +87,7 @@ impl Radio {
         let xb = self.xb.is_some();
         #[cfg(not(feature = "tx"))]
         let xb = false;
-        if self.hf.is_some() || self.sat.is_some() || self.acars.is_some() || xb || self.scope.is_some() || self.counter.is_some() || self.tsearch.is_some() {
+        if self.hf.is_some() || self.sat.is_some() || self.listens() || xb || self.scope.is_some() || self.counter.is_some() || self.tsearch.is_some() {
             self.pager_park(); // DEC-23.1: the modem off while another mode has the chips
         }
         if self.hf.is_some() {
@@ -124,6 +124,13 @@ impl Radio {
             self.unread(0); // SQL-21: ACARS reads no slot
             crate::restart::mark_radio(ferrite_core::hangmark::radio::ACARS);
             return self.acars_tick().await;
+        }
+        // Radiosondes: likewise, with the UHF chip.
+        #[cfg(feature = "sonde")]
+        if self.sonde.is_some() {
+            self.unread(0); // SQL-21: it reads no slot
+            crate::restart::mark_radio(ferrite_core::hangmark::radio::SONDE);
+            return self.sonde_tick().await;
         }
         // The crossband repeater owns both chips while it runs (XB-13: no watch, scan or Battery Save); local PTT
         // holds it (XB-14), and that transmission runs as any other.
@@ -236,14 +243,14 @@ impl Radio {
         self.apply(a).await;
     }
 
-    /// A mode or screen that takes the chips from the watch is running: HF, the satellite screen, ACARS, the crossband
-    /// repeater, the scope, the counter, tone search.
+    /// A mode or screen that takes the chips from the watch is running: HF, the satellite screen, ACARS, the sonde screen, the
+    /// crossband repeater, the scope, the counter, tone search.
     pub(super) fn exclusive(&self) -> bool {
         #[cfg(feature = "tx")]
         let xb = self.xb.is_some();
         #[cfg(not(feature = "tx"))]
         let xb = false;
-        xb || self.hf.is_some() || self.sat.is_some() || self.acars.is_some() || self.scope.is_some() || self.counter.is_some() || self.tsearch.is_some()
+        xb || self.hf.is_some() || self.sat.is_some() || self.listens() || self.scope.is_some() || self.counter.is_some() || self.tsearch.is_some()
     }
 
     /// SAFE-24: the holds on both receive paths let go when a mode takes the chips: the dual scan's (SCAN-30.4: for the
