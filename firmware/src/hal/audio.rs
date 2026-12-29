@@ -242,6 +242,24 @@ pub fn dac_isr() {
 /// The longest a software conversion is waited for: it takes about 65 us (one capture sample's more).
 const READ_MS: u32 = 10;
 
+/// Waits, while the capture runs, for the end of its second sample from now: a software read started there leaves the
+/// audio whole. A read takes 25 us and a sample is due every 21, so one falls in it and waits for its end; the
+/// converter holds one such sample but not two, and a read right behind another met a second one. The battery's eight
+/// in a row, every 2 s, took 4 to 6 samples of 24 kHz out of the audio, a whole bit of a radiosonde's 4800 a second,
+/// and with it the frame (Dec 29, 2026, from a recording off the RT-950 Pro).
+fn between_samples() {
+    if !CAPTURING.load(Relaxed) {
+        return;
+    }
+    let left = || rd(ch(DMA1, 1) + CH_DTCNT);
+    let (start, mut was) = (super::time::cycles(), left());
+    for _ in 0..2 {
+        // (a capture stopped meanwhile brings no more: three samples' time, then the read goes ahead)
+        while left() == was && super::time::cycles().wrapping_sub(start) < super::clock::sysclk_hz() / (ADC_HZ / 3) {}
+        was = left();
+    }
+}
+
 /// One conversion through the preempted group (software read while the capture runs): 12 bits, 0 if the ADC
 /// doesn't answer within [`READ_MS`] (SAFE-8.5: was 1 s a read, and the Radio task's temperature and battery reads,
 /// eight and more in a row above thread mode, then outlasted the watchdog).
@@ -249,6 +267,7 @@ pub fn read_preempted(chan: u32) -> u16 {
     wr(ADC_PSQ, (chan & 0x1F) << 15);
     super::modify_shared(ADC_CTRL2, 7 << 12, ADC_CTRL2_PCTESEL_SW | ADC_CTRL2_PCTEN);
     modify(ADC_STS, ADC_STS_PCCE, 0);
+    between_samples();
     super::modify_shared(ADC_CTRL2, 0, ADC_CTRL2_PCSWTRG);
     let budget = super::clock::sysclk_hz() / 1000 * READ_MS;
     if !ferrite_core::clocktree::wait_cycles(&mut super::time::cycles, budget, &mut || rd(ADC_STS) & ADC_STS_PCCE != 0) {
