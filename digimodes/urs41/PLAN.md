@@ -220,7 +220,15 @@ A radio gives no sign of a missing sample, so the test image counted them by the
 - **With the filters built into the image,** not loaded from a computer: 10 of 10, with 5.1 wrong bytes in each half and 11 at the most, so no clearer than those last three.
 - **One filter alone, checked with what the radio had recorded** (24 kHz from its 12 kHz audio): the same frames read as with all three, in four recordings (two of them from before the audio was right, with none to read), and 774 of 1,200 either way in the best one with eight levels of noise added, from none lost to all lost.
 - **The everyday image on the RT-950 Pro, one filter alone once it has proved the best (the same day):** 10 of 10 of the newest kind from the UV-K5 at its lowest power, no key pressed. In the run before, 9 of 10 were read, each with the right place, height and climb on the sonde's page; the tenth went missing as MENU opened that page.
-- **A key press costs a packet, found then and not looked into:** with a key pressed during each of ten packets, nine were found and four of those couldn't be read. The sonde receiver read all ten. The key's tone, the page being drawn or the converter's samples held up are all possible. It isn't known whether it was so before one filter listened alone.
+- **A key press cost a packet: the key's tone (Dec 29, 2026).** For it the chip's audio is muted for some 90 ms, and that is the audio the decoder listens to; a frame takes 600 ms, and so long a gap is more than can be put right. With a key pressed during each of ten packets nine were found and five could be read; with the key tone switched off, all ten. The sonde receiver read all ten both times. A test image then compared three ways, ten packets each from the UV-K5 at its lowest power, a key pressed during each:
+
+  | The key's tone | Found | Read | Heard |
+  |---|---|---|---|
+  | As every beep: the chip muted | 10 | 4 | the tone |
+  | The chip not muted | 10 | 10 | the tone and a burst of static: the speaker is on for the tone, and the channel with it |
+  | None | 10 | 10 | nothing |
+
+  So there is no key or refusal tone while a sonde is listened for, as there is none over audio already playing (`audioout::beep_plays`); the alert tone still sounds, and still costs the packet it falls in. On the RT-950 Pro with that in the everyday image (Dec 30, 2026): ten of ten read, a key pressed during each.
 - **Route 9 goes past the chip's low-pass near 3 kHz but gains nothing:** with a filter learned for it, 5.1 wrong bytes in each half, against 2.2 for the ordinary route's.
 
 **A real sonde** (Dec 30, 2026): an RS41-SGP at a window, with an RT-950 Pro nearby, the everyday image on it. While it was watched a frame a second was read (36 in some 38 s, and all of the last ten seconds), with its position, model, temperature, humidity and pressure. It showed one fault: with no GPS fix and the fixed position standing in, the angle up was worked out from 0 m, 37° for a sonde about as high as the radio. That position's own height counts now, and without one the page gives no angle.
@@ -235,6 +243,7 @@ A radio gives no sign of a missing sample, so the test image counted them by the
 | `the_best_one_listens_alone` | `urs41` | alone from the third frame on, none lost; all back after 3 s of nothing, not before; then another board's frames, from the first on |
 | `a_change_while_one_listens` | `urs41` | the audio turns into another board's, or whole, at once: every frame read from 3 s later on |
 | `a_weak_one_is_heard_by_all` | `urs41` | near the limit all three listen throughout |
+| `no_key_beep_while_a_sonde_is_listened_for` | `ferrite-core` | no key or refusal tone while a sonde is listened for, the alert tone still; nothing while keyed |
 | `a_wandering_low_end`, `shapes_fit` | `urs41` | the wander it stands; the filters' sums fit in 32 bits |
 | `fuzz_rs41_audio` | `urs41` | the bank too |
 | `soft_audio_goes_with_its_setup` | `ferrite-radio` | the softer level never stays for a voice slot, whichever way it is tuned |

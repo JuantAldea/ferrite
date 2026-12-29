@@ -909,7 +909,7 @@ impl Sim {
     fn beep(&mut self, alert: bool) -> Result<(), SimBroken> {
         let hz = if alert { ALERT_HZ } else { 1000 };
         let playing = self.speaker;
-        if !audioout::beep_plays(self.keyed.is_some(), playing, hz, ALERT_HZ) {
+        if !audioout::beep_plays(self.keyed.is_some(), playing, false, hz, ALERT_HZ) {
             return Ok(());
         }
         self.reach(Reach::BeepPlayed);

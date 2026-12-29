@@ -56,6 +56,18 @@ impl Radio {
         self.path.keyed().is_some()
     }
 
+    /// A radiosonde is listened for, which a tone would cost its packet (never in a build without them).
+    pub(super) fn sonde_heard(&self) -> bool {
+        #[cfg(feature = "sonde")]
+        {
+            self.sonde.is_some()
+        }
+        #[cfg(not(feature = "sonde"))]
+        {
+            false
+        }
+    }
+
     /// Each tuned chip's audio muted under a sound from DAC1 (SND-11); the receive tick puts it back.
     fn mute_chips(&mut self) {
         for n in 0..2u8 {
@@ -95,7 +107,7 @@ impl Radio {
     /// again after it. Never while keyed. The task waits through it (at most `tonegen::BEEP_MAX_MS`).
     pub(super) async fn beep(&mut self, hz: u16, ms: u16) {
         let playing = SPEAKER_ON.load(core::sync::atomic::Ordering::Relaxed);
-        if !ferrite_core::audioout::beep_plays(self.dac_taken(), playing, hz, ferrite_app::ALERT_HZ) {
+        if !ferrite_core::audioout::beep_plays(self.dac_taken(), playing, self.sonde_heard(), hz, ferrite_app::ALERT_HZ) {
             return;
         }
         // The RM-08: a 100 ms note at least, two DAC levels up (Mid: 9, the boot sound's peak). Its 30 ms key beep at
@@ -109,6 +121,7 @@ impl Radio {
         // DAC off.
         // SND-13: with audio already playing (a slot heard, the broadcast, HF), key and refusal beeps are skipped:
         // muting the chip and switching the amp off cut the audio and sounded rough on the radio (Oct 13, 2026).
+        // A sonde listened for counts as audio, speaker on or not: the mute cost the decoder its packet (`beep_plays`).
         // The alert tone still sounds: the radio audio (chips and SI4732) is muted under it and put back after,
         // the amp left on.
         let (ms, level) = if ferrite_core::model::MODEL.id == 2 { (ms.max(100), (self.beep_level + 2).min(11)) } else { (ms, self.beep_level) };

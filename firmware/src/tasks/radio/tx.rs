@@ -601,7 +601,7 @@ impl Radio {
         let e = self.tx.end_heard.take_due();
         let Some(notes) = tonegen::END_TONES.get(e as usize).copied().filter(|n| !n.is_empty()) else { return };
         let playing = SPEAKER_ON.load(core::sync::atomic::Ordering::Relaxed);
-        if !ferrite_core::audioout::beep_plays(self.dac_taken(), playing, notes[0].0, ferrite_app::ALERT_HZ) {
+        if !ferrite_core::audioout::beep_plays(self.dac_taken(), playing, self.sonde_heard(), notes[0].0, ferrite_app::ALERT_HZ) {
             return;
         }
         self.dac_notes(notes, self.beep_level, super::beep::Played::Notes).await;

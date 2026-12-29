@@ -54,9 +54,11 @@ pub fn speaker(slot_heard: bool, si_heard: bool, path_muted: bool) -> bool {
 }
 
 /// SND-11, SND-13: whether a beep plays: never while keyed nor at 0 Hz; over audio already playing only the alert
-/// tone (`alert_hz`), key and refusal beeps are skipped.
-pub fn beep_plays(keyed: bool, playing: bool, hz: u16, alert_hz: u16) -> bool {
-    !keyed && hz != 0 && (!playing || hz == alert_hz)
+/// tone (`alert_hz`), key and refusal beeps are skipped. `listening`: a sonde is listened for, with the speaker off.
+/// It counts as audio playing: a beep mutes the chip for some 90 ms, and the decoder lost the packet it fell in (with a
+/// key pressed during each of ten, five could be read; with no beep, all ten: Dec 29, 2026, on the RT-950 Pro).
+pub fn beep_plays(keyed: bool, playing: bool, listening: bool, hz: u16, alert_hz: u16) -> bool {
+    !keyed && hz != 0 && (!(playing || listening) || hz == alert_hz)
 }
 
 /// The RM-08's speaker pins (`board::speaker`): PE1, the amp's mute (high = muted), and PB3, the audio gate, which the
@@ -161,10 +163,19 @@ mod tests {
     /// SND-11, SND-13: no beep while keyed or at 0 Hz; over audio only the alert tone.
     #[test]
     fn snd_13_beep_plays() {
-        assert!(beep_plays(false, false, 1000, 1750));
-        assert!(!beep_plays(true, false, 1000, 1750));
-        assert!(!beep_plays(false, false, 0, 1750));
-        assert!(!beep_plays(false, true, 1000, 1750));
-        assert!(beep_plays(false, true, 1750, 1750));
+        assert!(beep_plays(false, false, false, 1000, 1750));
+        assert!(!beep_plays(true, false, false, 1000, 1750));
+        assert!(!beep_plays(false, false, false, 0, 1750));
+        assert!(!beep_plays(false, true, false, 1000, 1750));
+        assert!(beep_plays(false, true, false, 1750, 1750));
+    }
+
+    /// A sonde listened for with the speaker off: no key or refusal beep, which would mute the decoder's audio; the
+    /// alert tone still sounds, and nothing does while keyed.
+    #[test]
+    fn no_key_beep_while_a_sonde_is_listened_for() {
+        assert!(!beep_plays(false, false, true, 1000, 1750));
+        assert!(beep_plays(false, false, true, 1750, 1750));
+        assert!(!beep_plays(true, false, true, 1750, 1750));
     }
 }
