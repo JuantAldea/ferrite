@@ -168,7 +168,7 @@ The cargo feature `sonde`, off by default. A build without it has the same scree
 
 - **Frequency:** the active slot's when it is in 400 to 406 MHz, else the last one since power-on, else 403.000. ◀▶ step 10 kHz; digits type one, there or in an amateur band from 144 MHz up. It isn't stored, so the saved settings keep their layout.
 - **List:** up to six sondes, in the order they were first heard, so the highlight never moves by itself. A seventh takes the place of the one silent longest.
-- **Page (OK):** the way there from your own place, and the angle up while your own height is known (a 3D fix, or the height entered with the fixed position), its height and climb, highest point, speed, position, last heard, air temperature, model. What can't be known is said ("no GPS fix", "encrypted", "not readable"), and an old position is marked as old.
+- **Page (OK):** the way there from your own place, and the angle up while your own height is known (a 3D fix, or the height entered with the fixed position), its height and climb, highest point, speed, position, last heard, the last ten seconds, air temperature, humidity, pressure, model. What can't be known is said ("no GPS fix", "encrypted", "not readable"), and an old position is marked as old.
 - **On HF or in Low Power Mode it can't listen,** and the empty list says so. The antenna relay is the active slot's; this mode never moves it.
 
 | Where | What |
@@ -186,7 +186,7 @@ The cargo feature `sonde`, off by default. A build without it has the same scree
 | --- | --- | --- |
 | `sonde_claims_the_slot` | `ferrite-core` | the claim swaps the decoder in and back out, within its room; a frame goes from audio to the list |
 | `look_at_an_earth_fixed_place` | `ferrite-core` | straight up, the horizon, due north, 180° longitude |
-| `sonde_list`, `the_seventh_sonde`, `damage`, `where_it_is`, `the_clock_starts_again`, `log_ram` | `ferrite-core` | one row a serial, who makes room, damaged frames, places lost and found, the 49-day clock, the list's size |
+| `sonde_list`, `the_seventh_sonde`, `damage`, `where_it_is`, `the_clock_starts_again`, `the_last_ten_seconds`, `log_ram` | `ferrite-core` | one row a serial, who makes room, damaged frames, places lost and found, the 49-day clock, what came in each second, the list's size |
 | `sonde_uses_the_data_setup` | `ferrite-radio` | voice filters, noise gate and AFC off; the UHF chip; no relay |
 | `screens/cov/sonde.rs`: `sonde_screens`, `the_angle_needs_our_height` and others | `ferrite-app` | every state on the page, units, ages, the frequency, HF, Low Power Mode, the GPS, whose height the angle up is from |
 | `fuzz_sonde_screen`, `sonde_clock` | `ferrite-app` | frames, keys and time in any order; a clock that jumps |
@@ -623,6 +623,78 @@ Checked (Dec 23, 2026): the whole host suite with `sonde` on the RT-950 Pro (3,1
 | Deliberate mistakes | 19 of 19 caught |
 | A real sonde's readings | Dec 30, 2026, an RS41-SGP at a window, with its own calibration: 11.1 °C, 65 % and 941.6 hPa at 745 m, where the standard atmosphere has 927. Not compared with another receiver's yet; the calibrations in the two checks above are made up |
 | On the air | Dec 30, 2026, the everyday image on the RT-950 Pro, forty made-up packets of the usual kind from a UV-K5 at its lowest power: all forty read, by the sonde receiver too. In the last ten, from 120 m to 33.5 km, the two showed the same temperature and pressure to a tenth, those of the model, and the same humidity to the RT-950 Pro's whole percent. The first humidity came with the thirtieth packet, the last piece it needs |
+
+### 8. A screen to find a sonde (idea, nothing written yet)
+
+OK on a sonde's page opens it, BACK goes back; OK does nothing there today. It puts together what two screens have already: the arrow and the distance of "Go to waypoint", and the level and its peak of "Fox hunt" (MENU 0 4 7).
+
+From the top:
+
+| | |
+| --- | --- |
+| Header | the serial and the frequency |
+| Arrow | the way to the sonde's last position from our own GPS fix, and under it what "up" is |
+| Distance | large; below it the bearing, and how far up or down |
+| Signal | dBm, its peak, and a bar with a mark at the peak. A key clears the peak |
+| Age | how long ago the position came |
+
+- **What "up" is has to be plain on the screen.** No compass was found in Ferrite, only the GPS's direction of travel. Walking, up is the way we go and the text says how far to turn ("Right 38°"). Standing still, north is up and the screen says so. "Go to waypoint" does this already ("Course up", "North up"), changing at 3 km/h; how far to turn, in words, is new.
+- **An old position is shown as old:** the arrow and the distance amber, with the age. A sonde on the ground isn't heard far, so its last position is often from before it landed.
+- **Without our own fix, or without a position of the sonde:** the signal alone, and why there is no arrow.
+- **The level is a peak held for about 1.5 s,** because a sonde sends 0.6 s of every second. It is that of the frequency, not of the sonde: interference or another sonde raises it too. So it shows only for a sonde on the frequency listened to.
+- **The last metres** are for the level and the eyes: the GPS's error is as large as the distance by then.
+
+The last ten seconds of reception stay on the sonde's page (9): with a good signal they are always full, and they follow an antenna more slowly than the level.
+
+To settle: the bar's ends, from readings on a radio (-125 to -70 dBm is a guess); whether 3 km/h is right for someone on foot, who may walk little faster; the layout on the RM-08 and Ferrite XL.
+
+To test: the turn to the left and right and across north; the change between walking and standing; no fix here, none there, an old position; another frequency than the sonde's; the peak held between two frames and cleared; the pictures on the three layouts. Then outside, with a sonde or the UV-K5 at its lowest power put somewhere known.
+
+### 9. The last ten seconds (done)
+
+A row on a sonde's page, "Last 10 s": ten blocks, a second each, the newest on the right. `Sonde::last_ten`, `kv_blocks`; `last10="#####.x###"` in the text state. PR 836 has such a row too, with other blocks.
+
+- **A whole green block** is a frame read, **the lower half in amber** one that came but couldn't be read, **an empty one** nothing. The shapes differ too, for night red and for who can't tell the colours.
+- **A second counts as missed once its frame is half a second late.** Senders' clocks and ours differ, so a frame is put in the nearest second after the one before: a sonde sending every 0.993 or 1.007 s never shows a gap.
+- **Whose an unreadable frame was can't be known.** It counts for the sonde heard last on that frequency, and noise taken for a frame counts too.
+- **In large text** (the RM-08, Ferrite XL) the row stands in the place of "Heard" while anything came in the ten seconds, and "Heard" is back once they are empty. So the packet's number shows there only then.
+- **RAM:** 48 bytes, `Log` is 904.
+- **On the RT-950 Pro** (Dec 30, 2026), the everyday image, twice ten packets from a UV-K5 at its lowest power, with pauses and five of them spoiled past repair: the fifteen good ones read, the five spoiled ones amber, the pauses empty for as many seconds as they were long, and the row empty 11 s after the last packet. The second time it was compared with when the sonde receiver heard them: the same, second by second.
+
+### 10. Scanning for sondes (idea, nothing written yet)
+
+Finds the sondes sending in 400 to 406 MHz without being told a frequency: the band scope's way of measuring shows where something is, and the decoder says whether it is an RS41. Listening on every 10 kHz step for a packet would take over ten minutes.
+
+1. **Sweep** the band several times, and keep the strongest reading of each point. The scope has up to 240 points: 6 MHz at 25 kHz.
+2. **Pick the peaks** that stand out from the noise around them.
+3. **Look closer** around each in finer steps, for its centre: 25 kHz is too coarse to decode from.
+4. **Listen** there for 2 to 3 s. A packet read puts the sonde in the list; without one that frequency is left out for a while.
+
+| Wait at a point | A sweep of 240 (worked out from the code, not timed) |
+| --- | --- |
+| 10 ms, the scope's default | about 2.4 s |
+| 2 ms, about its fastest | about 0.5 s |
+
+- **One sweep isn't enough:** a sonde sends 0.6 s of every second. Five sweeps would catch about 99 % of those strong enough, if they fall at different moments of that second. So a sweep must not last a whole or half second, or it would meet the same silence every time.
+- **An estimate:** 5 to 15 s for the band, and some 3 s for each peak.
+- **Weak sondes can be missed:** the decoder may read one that doesn't stand out in a sweep.
+- **Strength doesn't say what it is.** Other kinds of sonde and interference are peaks too; only a packet read counts.
+- **It can't sweep and decode at once** on the same chip, so a sonde being followed loses packets during a sweep.
+- **PR 836 scans too,** 400.160 to 405.990 MHz.
+
+To settle: the shortest wait that still reads the right strength; how far a peak must stand out; whether it stops at the first sonde or goes on and collects them; the key that starts and stops it, and what the screen shows meanwhile.
+
+To test, in this order:
+
+1. **Measure on a radio, before anything is written.** The band scope is there, and a test image sends its bars over the cable. The UV-K5 at its lowest power, ten packets a setting: the strength read with 10, 5, 2 and 1 ms at a point; how long a sweep really takes; how far a sonde stands out from the noise, on a point and halfway between two. This settles the wait and the height of a peak.
+2. **In the simulator:** no sonde, one, several at once; one halfway between two points; a steady carrier, passed over since no packet is read; one that falls silent halfway. And thousands of random starts, for how often a sonde's silence hides it: the 99 % above is only worked out.
+3. **The whole scanner on the air.** Each scan may need more than ten packets, as the UV-K5 has to send until it ends.
+   - Found: a script picks the UV-K5's frequency at random and doesn't tell the radio. Whether it is found, how far off, and after how long.
+   - Nothing sending: the list stays empty.
+   - Weak: the UV-K5 further and further away until the scan misses it, then whether the decoder still reads it when told the frequency. That is the range the scan costs.
+4. **A real sonde in flight,** on a day of a launch with the antenna on, against what SondeHub shows flying and where.
+
+Not covered by the bench: two sondes at once on the air, with the UV-K5 the only sender (the simulator has that case); and the sonde receiver confirms only what is sent on the frequency it is set to.
 
 ## Cost
 

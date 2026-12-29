@@ -6,7 +6,7 @@ use crate::data::{Fix, Pos};
 use ferrite_core::freq::mhz;
 use ferrite_core::msg::{ModeLive, RadioCmd};
 use ferrite_core::sonde::{DEFAULT, KEEP, SECONDS};
-use ferrite_ui::gfx::AMBER;
+use ferrite_ui::gfx::{AMBER, GREEN};
 use ferrite_ui::widgets::HINT_Y;
 use crate::screens::lists::LIST_Y;
 use ferrite_fuzzkit::{Fuzz, Rng};
@@ -109,7 +109,7 @@ fn opens_from_the_menu() {
 fn sonde_screens() {
     let mut t = sondes(true);
     t.tap(Key::Menu);
-    for x in ["T1250448", "403.000", "From you", "up", "12370 m, +5.2 m/s", "86 km/h E", "Air", "-52.", "38%", "Pressure", "183.0 hPa", "no. 2474"] {
+    for x in ["T1250448", "403.000", "From you", "up", "12370 m, +5.2 m/s", "86 km/h E", "Air", "-52.", "38%", "Pressure", "183.0 hPa", "Last 10 s"] {
         t.shows(x);
     }
     if ferrite_ui::panel::H > 240 {
@@ -117,7 +117,10 @@ fn sonde_screens() {
     }
     if !ferrite_ui::fonts::LARGE {
         t.shows("Humidity");
+        t.shows("no. 2474"); // (in large text only once it is silent)
     }
+    assert!(line(&t).contains(" no=2474 "), "{}", line(&t));
+    assert!(line(&t).contains(" last10=\"##########\" "), "{}", line(&t));
     assert!(line(&t).contains(" temp=-52.") && line(&t).ends_with(" humidity=38 pressure=183.0"), "{}", line(&t));
     t.hides("Now"); // nothing old
     t.hides("Highest"); // it is there now
@@ -229,6 +232,39 @@ fn the_angle_needs_our_height() {
             "" => ["\u{b0} up", "\u{b0} down", "\u{b0},"].iter().for_each(|x| assert!(!drawn.contains(x), "{what}: {x} in {drawn}")),
             _ => assert!(drawn.contains(angle), "{what}: no {angle} in {drawn}"),
         }
+    }
+}
+
+/// The last ten seconds as blocks: whole ones for frames read, half ones in amber for those that couldn't be, empty ones
+/// for nothing; they move on by the second, and one frame that is only due leaves no gap.
+#[test]
+fn the_last_ten_seconds_in_blocks() {
+    let mut t = sondes(false);
+    hear(&mut t, &frame(&said()));
+    t.tap(Key::Menu);
+    // (from the first after the page's own text: its colours are nowhere else on it)
+    let blocks = |t: &T| (t.px(LIST_Y, HINT_Y, GREEN), t.px(LIST_Y, HINT_Y, AMBER));
+    let ten = |t: &T| String::from(&line(t).split("last10=\"").nth(1).unwrap()[..10]);
+    t.shows("Last 10 s");
+    let one = blocks(&t).0;
+    assert!(one > 50 && blocks(&t).1 == 0 && ten(&t) == ".........#", "{one} {}", ten(&t));
+    t.wait(900);
+    hear(&mut t, &frame(&said()));
+    assert_eq!((blocks(&t), ten(&t)), ((2 * one, 0), "........##".into()));
+    t.wait(900);
+    hear(&mut t, &[0x5A; STANDARD]);
+    let half = blocks(&t).1;
+    assert!(half * 2 >= one - 4 && half < one && blocks(&t).0 == 2 * one, "{half} of {one}");
+    assert_eq!(ten(&t), ".......##x");
+    t.wait(3_000);
+    assert_eq!((blocks(&t), ten(&t)), ((2 * one, half), ".....##x..".into()), "two seconds of nothing, the third only due");
+    t.wait(10_000);
+    assert_eq!((blocks(&t), ten(&t)), ((0, 0), "..........".into()));
+    t.shows(" s ago"); // (in large text in the blocks' place)
+    if ferrite_ui::fonts::LARGE {
+        t.hides("Last 10 s");
+    } else {
+        t.shows("Last 10 s");
     }
 }
 

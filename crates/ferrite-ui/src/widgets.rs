@@ -1275,6 +1275,30 @@ pub fn kv(lcd: &mut impl Panel, y: i32, h: i32, st: &KvStyle, label: &[u8], valu
     });
 }
 
+/// A [`kv`] row whose value is up to ten blocks, one for each of `marks`: `#` a whole one, `x` half of one in amber, any
+/// other an empty one, as the S-meter's. They differ in shape too, for night red and for who can't tell the colours.
+/// They end at the row's right margin, which leaves the label a little more room than a text's.
+#[cfg_attr(feature = "clipcheck", track_caller)]
+pub fn kv_blocks(lcd: &mut impl Panel, y: i32, h: i32, st: &KvStyle, label: &[u8], marks: &[u8], cue: Cue) {
+    clip_site!();
+    const TALL: i32 = 10;
+    const GAP: i32 = 4;
+    let pitch = (W - 8 + GAP - st.vx as i32) / 10;
+    let (x, top) = (W - 8 + GAP - 10 * pitch, y + (h - TALL) / 2);
+    let st = &KvStyle { vx: x as i16, ..*st };
+    crate::canvas::banded(lcd, 0, y, W, h, BG, |b| {
+        kv_now(b, y, h, st, label, b"", TEXT, false);
+        for (i, m) in marks.iter().take(10).enumerate() {
+            let x = x + i as i32 * pitch;
+            b.fill_r(x, top, pitch - GAP, TALL, 1, if *m == b'#' { GREEN } else { LINE });
+            if *m == b'x' {
+                b.fill(x, top + TALL / 2, pitch - GAP, TALL / 2, AMBER);
+            }
+        }
+        cue.draw(b);
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 fn kv_now(lcd: &mut impl Panel, y: i32, h: i32, st: &KvStyle, label: &[u8], value: &[u8], vc: u16, selected: bool) {
     if crate::fonts::LARGE {

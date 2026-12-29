@@ -130,6 +130,11 @@ pub fn ago(now_s: u32, at_s: u32) -> u32 {
     if now_s >= at_s { now_s - at_s } else { (now_s + SECONDS).saturating_sub(at_s) }
 }
 
+/// Milliseconds from `then` to `now`, both a count that starts again after 49 days; 0 when `then` is still to come.
+fn since(now: u32, then: u32) -> u32 {
+    (now.wrapping_sub(then) as i32).max(0) as u32
+}
+
 /// What is known of where a sonde is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Place {
@@ -145,6 +150,18 @@ pub enum Place {
     /// It gives its position in some other way than the RS41s known here.
     Unreadable,
 }
+
+/// What came of a sonde in one second.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seen {
+    Nothing,
+    /// A frame that couldn't be read: it is in range, but too weak or disturbed.
+    Unreadable,
+    Read,
+}
+
+/// The seconds [`Sonde::last_ten`] says something of.
+pub const TEN: usize = 10;
 
 /// One sonde, as last heard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -178,6 +195,10 @@ pub struct Sonde {
     pressure_dhpa: u16,
     placed: bool,
     pub place: Place,
+    /// What came in the [`TEN`] seconds up to `seen_ms`, two bits each ([`Seen`]), the newest lowest.
+    seen: u32,
+    /// When a frame of it last came, read or not, milliseconds since power-on.
+    seen_ms: u32,
 }
 
 impl Sonde {
@@ -204,6 +225,30 @@ impl Sonde {
     /// The air's pressure, tenths of a hPa, the same; only from a sonde with a sensor for it.
     pub fn pressure(&self) -> Option<u16> {
         (self.pressure_dhpa != 0).then_some(self.pressure_dhpa)
+    }
+
+    /// What came in each of the last ten seconds, the oldest first. A second counts as missed once its frame is half a
+    /// second late, so one that is only due isn't shown as missing.
+    pub fn last_ten(&self, now_ms: u32) -> [Seen; TEN] {
+        let seen = self.seen_by(since(now_ms, self.seen_ms).saturating_sub(500) / 1000);
+        core::array::from_fn(|i| match seen >> (2 * (TEN - 1 - i)) & 3 {
+            0 => Seen::Nothing,
+            1 => Seen::Unreadable,
+            _ => Seen::Read,
+        })
+    }
+
+    /// `seen` with nothing in the `seconds` since.
+    fn seen_by(&self, seconds: u32) -> u32 {
+        const ALL: u32 = (1 << (2 * TEN)) - 1;
+        if seconds < TEN as u32 { self.seen << (2 * seconds) & ALL } else { 0 }
+    }
+
+    /// A frame of it came. They are a second apart, give or take the sender's and our own clock: the nearest second is
+    /// the one it stands for, and of two in the same one the better counts.
+    fn came(&mut self, how: Seen, now_ms: u32) {
+        let seen = self.seen_by((since(now_ms, self.seen_ms) + 500) / 1000);
+        (self.seen, self.seen_ms) = (seen & !3 | (seen & 3).max(how as u32), now_ms);
     }
 
     /// Where it is now, and how it moves.
@@ -272,23 +317,26 @@ impl Log {
             pressure_dhpa: 0,
             placed: false,
             place: Place::Unknown,
+            seen: 0,
+            seen_ms: 0,
         };
         Log { list: [NONE; KEEP], len: 0, calib: Calib::new(), version: 0, bad: 0 }
     }
 
-    /// A frame as the receiver gave it, heard at `now_s` on `freq`. It is corrected in place. False when it said nothing
+    /// A frame as the receiver gave it, heard at `now_ms` on `freq`. It is corrected in place. False when it said nothing
     /// that can be trusted.
     ///
     /// A frame past correcting still updates a sonde already here, from the blocks whose own CRC is good; it never adds
     /// one, so damage can't make up a sonde.
     #[inline(never)]
-    pub fn frame(&mut self, raw: &mut [u8], freq: Freq10, now_s: u32) -> bool {
+    pub fn frame(&mut self, raw: &mut [u8], freq: Freq10, now_ms: u32) -> bool {
+        let now_s = now_ms / 1000;
         self.version = self.version.wrapping_add(1);
         // (`correct` takes nothing but the two lengths)
         let whole = matches!(raw.len(), urs41::STANDARD | FRAME_MAX) && rs::correct(raw).iter().all(Option::is_some);
         let read = Frame::new(raw).and_then(|f| Some((f, f.status()?)));
         let Some((frame, status)) = read.filter(|(_, s)| s.serial().is_some()) else {
-            self.bad = self.bad.saturating_add(1);
+            self.unreadable(freq, now_ms);
             return false;
         };
         let Some(i) = self.row_of(status.serial, whole, now_s) else {
@@ -297,6 +345,7 @@ impl Log {
         };
         let s = &mut self.list[i];
         (s.freq, s.at_s, s.number, s.frames) = (freq, now_s, status.number, s.frames.saturating_add(1));
+        s.came(Seen::Read, now_ms);
 
         if self.calib.serial() != s.serial {
             // another was heard in between, and this one's calibration starts again: its readings are old until then
@@ -323,6 +372,15 @@ impl Log {
             s.place // the block was lost on the way: nothing new
         };
         true
+    }
+
+    /// A frame that doesn't say whose it is. Most likely it was that of the one heard last there.
+    fn unreadable(&mut self, freq: Freq10, now_ms: u32) {
+        self.bad = self.bad.saturating_add(1);
+        let here = self.list[..self.len as usize].iter_mut().filter(|s| s.freq == freq);
+        if let Some(s) = here.min_by_key(|s| ago(now_ms / 1000, s.at_s)) {
+            s.came(Seen::Unreadable, now_ms);
+        }
     }
 
     /// The row of the sonde `serial`. One not here yet gets its own from a whole frame, and none from any other.
@@ -384,7 +442,7 @@ mod tests {
     }
 
     fn hear(log: &mut Log, t: &Telemetry, now_s: u32) -> bool {
-        log.frame(&mut sent(t), DEFAULT, now_s)
+        log.frame(&mut sent(t), DEFAULT, now_s * 1000)
     }
 
     /// A frame's samples start with 100 ms of nothing, plain carrier on the air, for receivers that take a while to get
@@ -484,7 +542,7 @@ mod tests {
             assert_eq!(bytes.iter().all(|&b| b == 0), s.place.is_none(), "{bytes:?}");
 
             let mut log = Log::new();
-            assert!(log.frame(&mut air, mhz(432), 1));
+            assert!(log.frame(&mut air, mhz(432), 1_000));
             let x = log.list()[0];
             assert_eq!((x.serial(), x.number, x.placed()), (&b"VE7GPL"[..], 9, s.place.is_some()));
             assert_eq!(x.place, if s.place.is_some() { Place::Known } else { Place::NoFix });
@@ -494,7 +552,7 @@ mod tests {
             for number in 10..61 {
                 let mut air = Send { number, ..s }.air();
                 urs41::whiten(&mut air);
-                assert!(log.frame(&mut air, mhz(432), number as u32));
+                assert!(log.frame(&mut air, mhz(432), number as u32 * 1000));
             }
             let x = log.list()[0];
             assert_eq!((log.list().len(), x.temperature(), log.model(&x)), (1, Some(210), Some("RS41-SGP")));
@@ -602,7 +660,7 @@ mod tests {
         let mut log = Log::new();
         let mut f = sent(&t);
         (0..24).for_each(|i| f[60 + i] ^= 0x55);
-        assert!(log.frame(&mut f, DEFAULT, 1));
+        assert!(log.frame(&mut f, DEFAULT, 1_000));
         assert!((log.list()[0].alt_m - 9_000).abs() <= 3);
 
         // the empty block at the end lost: more wrong bytes than can be corrected, the rest whole
@@ -611,12 +669,12 @@ mod tests {
         spoil(&mut f);
         let mut other = sent(&said(b"S4610234", 6, 9_050));
         spoil(&mut other);
-        assert!(!log.frame(&mut other, DEFAULT, 2), "a new sonde from a damaged frame");
-        assert!(log.frame(&mut f, DEFAULT, 2));
+        assert!(!log.frame(&mut other, DEFAULT, 2_000), "a new sonde from a damaged frame");
+        assert!(log.frame(&mut f, DEFAULT, 2_000));
         assert_eq!((log.list().len(), log.list()[0].number, log.bad), (1, 6, 1));
 
         assert!(!log.frame(&mut [0x5A; STANDARD], DEFAULT, 3));
-        assert!(!log.frame(&mut [], DEFAULT, 3));
+        assert!(!log.frame(&mut [], DEFAULT, 3_000));
         assert_eq!((log.list().len(), log.bad), (1, 3));
     }
 
@@ -631,14 +689,15 @@ mod tests {
                 f
             };
             let mut log = Log::new();
-            assert!(log.frame(&mut packet(&said(b"T1250448", 1, 9_000)), DEFAULT, 1));
+            assert!(log.frame(&mut packet(&said(b"T1250448", 1, 9_000)), DEFAULT, 1_000));
             let first = log.list()[0];
 
             // nothing of it readable: only counted
             let mut f = packet(&said(b"T1250448", 2, 9_005));
             f[57..].iter_mut().for_each(|b| *b ^= 0x55);
-            assert!(!log.frame(&mut f, DEFAULT, 2));
-            assert_eq!((log.list(), log.bad), (&[first][..], 1));
+            assert!(!log.frame(&mut f, DEFAULT, 2_000));
+            let same = Sonde { seen: first.seen, seen_ms: first.seen_ms, ..log.list()[0] };
+            assert_eq!((log.list().len(), same, log.bad), (1, first, 1), "but for the second it came in");
 
             // the position block and more past repair, the serial whole: heard, at the last place known
             let mut f = packet(&said(b"T1250448", 3, 9_010));
@@ -649,12 +708,12 @@ mod tests {
                 }
                 at += b.data.len() + 4;
             }
-            assert!(log.frame(&mut f, DEFAULT, 3));
+            assert!(log.frame(&mut f, DEFAULT, 3_000));
             let s = log.list()[0];
             assert_eq!((s.number, s.at_s), (3, 3));
             assert_eq!((s.lat, s.lon, s.alt_m, s.place_s, s.place, s.placed()), (first.lat, first.lon, first.alt_m, 1, Place::Known, true));
 
-            assert!(log.frame(&mut packet(&said(b"T1250448", 4, 9_015)), DEFAULT, 4));
+            assert!(log.frame(&mut packet(&said(b"T1250448", 4, 9_015)), DEFAULT, 4_000));
             let s = log.list()[0];
             assert!((s.alt_m - 9_015).abs() <= 3 && s.place_s == 4, "{s:?}");
         }
@@ -691,7 +750,7 @@ mod tests {
         assert!(b.block(urs41::frame::id::STATUS, Frame::new(&whole).unwrap().block(urs41::frame::id::STATUS).unwrap()));
         assert!(b.block(0x82, &[1; 21]));
         b.finish();
-        assert!(log.frame(&mut f, DEFAULT, 5));
+        assert!(log.frame(&mut f, DEFAULT, 5_000));
         assert_eq!(now(&log), Place::Unreadable);
         assert_eq!(log.list()[0].at_s, 5);
     }
@@ -708,10 +767,61 @@ mod tests {
         assert_eq!((log.list()[0].serial(), log.list()[1].serial()), (&name(0)[..], &name(9)[..]));
     }
 
+    /// Ten seconds of a sonde that sends every 0.993 s or 1.007 s, the times such senders have: none is ever shown as
+    /// missing, at any moment. A frame lost, one that can't be read and silence each show in their own second.
+    #[test]
+    fn the_last_ten_seconds() {
+        let text = |log: &Log, i: usize, ms: u32| -> std::string::String { log.list()[i].last_ten(ms).iter().map(|s| ['.', 'x', '#'][*s as usize]).collect() };
+        let t = said(b"T1250448", 1, 9_000);
+        for period in [993, 1_000, 1_007] {
+            // (over the count's end, too)
+            for start in [5_300, u32::MAX - 20_000] {
+                let mut log = Log::new();
+                for n in 0..60 {
+                    let at = start.wrapping_add_signed(n * period + (n * 7 % 5 - 2) * 40);
+                    assert!(log.frame(&mut sent(&t), DEFAULT, at));
+                    let whole = (n as usize + 1).min(TEN);
+                    for later in [0, 400, 900, 1_100] {
+                        assert_eq!(text(&log, 0, at.wrapping_add(later)), [".".repeat(TEN - whole), "#".repeat(whole)].concat(), "{n}, {later} ms after");
+                    }
+                }
+            }
+        }
+
+        let mut log = Log::new();
+        let read = |log: &mut Log, s: u32| assert!(log.frame(&mut sent(&t), DEFAULT, s * 1000));
+        (0..10).for_each(|s| read(&mut log, s));
+        assert_eq!(text(&log, 0, 9_000), "##########");
+        assert_eq!(text(&log, 0, 10_499), "##########", "the next is only due");
+        assert_eq!(text(&log, 0, 10_500), "#########.");
+        read(&mut log, 11);
+        assert_eq!(text(&log, 0, 11_000), "########.#");
+        assert!(!log.frame(&mut [0x5A; STANDARD], DEFAULT, 12_000));
+        assert_eq!(text(&log, 0, 12_000), "#######.#x");
+        // noise found in the same second as a good frame, before or after it
+        read(&mut log, 13);
+        assert!(!log.frame(&mut [0x5A; STANDARD], DEFAULT, 13_300));
+        assert!(!log.frame(&mut [0x5A; STANDARD], DEFAULT, 13_800));
+        read(&mut log, 14);
+        assert_eq!(text(&log, 0, 14_000), "#####.#x##");
+        // silence empties it from the right
+        assert_eq!(text(&log, 0, 17_500), "##.#x##...");
+        assert_eq!(text(&log, 0, 24_000), "#.........");
+        assert_eq!(text(&log, 0, 24_500), "..........");
+        read(&mut log, 60);
+        assert_eq!(text(&log, 0, 60_000), ".........#");
+
+        // what can't be read counts for the one heard last on that frequency, and for none on another
+        assert!(log.frame(&mut sent(&said(b"T1250449", 1, 9_000)), DEFAULT, 61_000));
+        assert!(!log.frame(&mut [0x5A; STANDARD], DEFAULT, 62_000));
+        assert!(!log.frame(&mut [0x5A; STANDARD], DEFAULT + STEP, 62_000));
+        assert_eq!((text(&log, 0, 62_000), text(&log, 1, 62_000)), ("........#.".into(), "........#x".into()));
+    }
+
     /// What it costs in RAM, on the radio as here: nothing in it is wider than 8 bytes. 496 of it are the calibration.
     #[test]
     fn log_ram() {
         std::println!("sonde::Log: {} bytes, a sonde {}", core::mem::size_of::<Log>(), core::mem::size_of::<Sonde>());
-        assert!(core::mem::size_of::<Log>() <= 896);
+        assert!(core::mem::size_of::<Log>() <= 912);
     }
 }

@@ -478,7 +478,10 @@ fn sondes() {
     let n = number(&r);
     r.wait(10_000);
     assert_eq!(number(&r), n + 10, "a frame a second");
-    r.expect_text(&format!("no. {}", n + 10));
+    r.expect_text("Last 10 s");
+    if !ferrite_ui::fonts::LARGE {
+        r.expect_text(&format!("no. {}", n + 10)); // (in large text only once the sonde is silent)
+    }
     r.press(Key::Exit).press(Key::Right).wait(100);
     r.expect_text("403.010");
     let n = number(&r);

@@ -18,7 +18,7 @@ use crate::{App, Screen};
 use ferrite_core::keys::Key;
 use ferrite_core::msg::{LiveAll, ModeLive};
 use ferrite_core::sat::look::Observer;
-use ferrite_core::sonde::{ago, Place, Sonde};
+use ferrite_core::sonde::{ago, Place, Seen, Sonde};
 use ferrite_ui::gfx::*;
 use ferrite_ui::panel::{Panel, W};
 use ferrite_ui::text::Buf;
@@ -32,7 +32,9 @@ const FELL_M: i32 = 100;
 /// Climbing or falling slower than this, it is neither, cm/s.
 const STILL_CM_S: u16 = 50;
 /// The most rows a sonde's page has.
-const ROWS: usize = 11;
+const ROWS: usize = 12;
+/// The row whose value [`marks`] gives and blocks show.
+const TEN: &[u8] = b"Last 10 s";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
@@ -117,6 +119,17 @@ fn way(app: &App, s: &Sonde, here: Fix, b: &mut Buf<40>) {
     }
 }
 
+/// What came of it in each of the last ten seconds, the oldest first: `#` read, `x` not readable, `.` nothing.
+pub(crate) fn marks(s: &Sonde, now_ms: u32, b: &mut Buf<40>) {
+    for came in s.last_ten(now_ms) {
+        b.push(match came {
+            Seen::Read => b"#",
+            Seen::Unreadable => b"x",
+            Seen::Nothing => b".",
+        });
+    }
+}
+
 /// A label, its text and the text's colour.
 type Row = (&'static [u8], Buf<40>, u16);
 
@@ -157,12 +170,7 @@ fn rows_of(app: &App, s: &Sonde, model: &[u8], here: Option<Fix>) -> Rows {
     } else {
         rows.text(b"Position", AMBER, lacks(s.place).as_bytes());
     }
-    let age = ago(app.now / 1000, s.at_s);
-    rows.add(b"Heard", if age >= LOST_S { AMBER } else { TEXT }, &mut |b| {
-        let mut t = Buf::<12>::new();
-        age_text(age, &mut t);
-        let _ = uwrite!(b, "{} ago, no. {}", Txt(t.as_bytes()), s.number);
-    });
+    heard_rows(app, s, &mut rows);
     weather_rows(s, &mut rows);
     if !model.is_empty() {
         rows.text(b"Model", TEXT, model);
@@ -206,6 +214,23 @@ fn place_rows(app: &App, s: &Sonde, here: Option<Fix>, rows: &mut Rows) {
             age_text(ago(app.now / 1000, s.place_s), &mut t);
             let _ = uwrite!(b, "{} for {}", lacks(s.place), Txt(t.as_bytes()));
         });
+    }
+}
+
+/// When it was heard: how long ago, and the last ten seconds. In large text there isn't room for both: these while anything
+/// came in them, then how long ago it was.
+fn heard_rows(app: &App, s: &Sonde, rows: &mut Rows) {
+    let lately = s.last_ten(app.now).iter().any(|c| *c != Seen::Nothing);
+    if !ferrite_ui::fonts::LARGE || !lately {
+        let age = ago(app.now / 1000, s.at_s);
+        rows.add(b"Heard", if age >= LOST_S { AMBER } else { TEXT }, &mut |b| {
+            let mut t = Buf::<12>::new();
+            age_text(age, &mut t);
+            let _ = uwrite!(b, "{} ago, no. {}", Txt(t.as_bytes()), s.number);
+        });
+    }
+    if !ferrite_ui::fonts::LARGE || lately {
+        rows.add(TEN, TEXT, &mut |b| marks(s, app.now, b));
     }
 }
 
@@ -280,10 +305,18 @@ fn send_rows(app: &App, here: Option<Fix>) -> Rows {
 fn draw_rows(app: &mut App, lcd: &mut impl Panel, rows: &[Row]) {
     let (mut y, mut drawn) = (LIST_Y, 0);
     for (i, (label, v, c)) in rows.iter().enumerate() {
-        if y + w::kv_h(&w::KV_DETAIL, v.as_bytes(), 0) > w::HINT_Y - 2 {
+        let h = w::kv_h(&w::KV_DETAIL, v.as_bytes(), 0);
+        if y + h > w::HINT_Y - 2 {
             break;
         }
-        y = app.kv(lcd, i, y, 0, &w::KV_DETAIL, label, v.as_bytes(), *c, false);
+        if *label == TEN {
+            if app.dirty(R_ROW + i, Mix::new().h(label).h(&v.as_bytes()).h(&y).get()) {
+                w::kv_blocks(lcd, y, h, &w::KV_DETAIL, label, v.as_bytes(), app.cue());
+            }
+            y += h;
+        } else {
+            y = app.kv(lcd, i, y, 0, &w::KV_DETAIL, label, v.as_bytes(), *c, false);
+        }
         drawn = i + 1;
     }
     // rows that end higher than last time clear what the old ones left below

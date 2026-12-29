@@ -13,6 +13,7 @@ fn sondes_read(live: &ferrite_app::sonde::SondeLive, now_s: u32) {
         assert!(live.model(&s).as_bytes().iter().all(|c| (0x20..0x7F).contains(c)));
         assert!(s.course < 360 && ago(now_s, s.at_s) < SECONDS);
         assert!(s.temperature().is_none_or(|t| (-1500..=1000).contains(&t)));
+        assert_eq!(s.last_ten(now_s * 1000).len(), ferrite_core::sonde::TEN);
         assert!(s.humidity().is_none_or(|h| h <= 100) && s.pressure().is_none_or(|p| (10..=11_000).contains(&p)));
     }
 }
@@ -31,7 +32,7 @@ pub fn sonde_frame(data: &[u8]) -> usize {
             0 => {
                 let (f, rest) = d.split_at(size.min(d.len()));
                 d = rest;
-                let _ = live.frame(&mut f.to_vec(), ferrite_core::sonde::DEFAULT, now_s);
+                let _ = live.frame(&mut f.to_vec(), ferrite_core::sonde::DEFAULT, now_s * 1000);
             }
             1 | 2 => {
                 let mut f = vec![0; size];
@@ -47,7 +48,7 @@ pub fn sonde_frame(data: &[u8]) -> usize {
                     }
                 }
                 b.finish();
-                let _ = live.frame(&mut f, ferrite_core::sonde::DEFAULT, now_s);
+                let _ = live.frame(&mut f, ferrite_core::sonde::DEFAULT, now_s * 1000);
             }
             _ => now_s = (now_s + (op as u32) * (op as u32) * 60) % ferrite_core::sonde::SECONDS,
         }
@@ -68,7 +69,7 @@ pub fn sonde_audio(data: &[u8]) -> usize {
         d.push(block, |f| {
             let Found::Sonde(b) = f else { panic!("the sonde's receiver gave something else") };
             assert!(b.len() == urs41::STANDARD || b.len() == urs41::EXTENDED);
-            let _ = live.frame(&mut b.to_vec(), ferrite_core::sonde::DEFAULT, 1);
+            let _ = live.frame(&mut b.to_vec(), ferrite_core::sonde::DEFAULT, 1000);
         });
     }
     sondes_read(&live, 1);

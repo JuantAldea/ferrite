@@ -1230,9 +1230,10 @@ fn acars_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::acars::Acars
 
 /// Radiosondes: `sonde page=list n=4 sel=0 freq=403.000 radio=1 bad=0` (radio: the decoder listening on the frequency;
 /// bad: frames that couldn't be read); on a sonde's page also ` serial="T1250448" place=known no=2474 age=0
-/// lat=45.4108000 lon=-75.1165000 alt=12370 climb=5.2 temp=-52.4 humidity=38 pressure=183.0` (each of the last three once
-/// it is known; place: `none` nothing yet, `known`, `nofix`, `encrypted`,
-/// `unreadable`; from lat on only with a position, its last). On the Send page ` page="send" … sending=1 sent=12
+/// last10="#####.x###" lat=45.4108000 lon=-75.1165000 alt=12370 climb=5.2 temp=-52.4 humidity=38 pressure=183.0` (place:
+/// `none` nothing yet, `known`, `nofix`, `encrypted`, `unreadable`; last10: a mark for each of the last ten seconds, the
+/// oldest first, `#` a frame read, `x` one that couldn't be, `.` nothing; from lat on only with a position, its last;
+/// temp, humidity and pressure each once it is known). On the Send page ` page="send" … sending=1 sent=12
 /// position=0 newer=0`, and ` refused="needs Extend TX"` while or since it can't.
 #[cfg(feature = "sonde")]
 fn sonde_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::sonde::SondeScr, d: &mut Desc) {
@@ -1262,6 +1263,9 @@ fn sonde_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::sonde::Sonde
     kq(l, "serial", x.serial());
     kw(l, " place=", "none known nofix encrypted unreadable", x.place as usize);
     kns(l, "no age", &[x.number as u32, ferrite_core::sonde::ago(app.now / 1000, x.at_s)]);
+    let mut ten = Buf::<40>::new();
+    screens::sonde::marks(&x, app.now, &mut ten);
+    kq(l, "last10", ten.as_bytes());
     if x.placed() {
         let sign = |v: i32| if v < 0 { "-" } else { "" };
         for (k, v) in [("lat", x.lat), ("lon", x.lon)] {

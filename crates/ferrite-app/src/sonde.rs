@@ -28,9 +28,9 @@ impl SondeLive {
         SondeLive { log: RefCell::new(Log::new()) }
     }
 
-    /// A frame as the receiver gave it, heard at `now_s` on `freq`; it is corrected in place. Whether it said anything.
-    pub fn frame(&self, raw: &mut [u8], freq: Freq10, now_s: u32) -> bool {
-        self.log.borrow_mut().frame(raw, freq, now_s)
+    /// A frame as the receiver gave it, heard at `now_ms` on `freq`; it is corrected in place. Whether it said anything.
+    pub fn frame(&self, raw: &mut [u8], freq: Freq10, now_ms: u32) -> bool {
+        self.log.borrow_mut().frame(raw, freq, now_ms)
     }
 
     pub fn len(&self) -> u16 {
@@ -121,7 +121,7 @@ impl App {
     /// A frame the receiver gave; it is corrected in place, which takes a millisecond or two.
     pub fn sonde_heard(&self, st: &impl crate::chan::ChannelStore, raw: &mut [u8]) {
         if let Some(live) = st.data().sonde() {
-            live.frame(raw, self.sonde_freq(), self.now / 1000);
+            live.frame(raw, self.sonde_freq(), self.now);
         }
     }
 }
@@ -130,7 +130,7 @@ impl App {
 /// an encrypted one.
 pub mod sample {
     use super::SondeLive;
-    use ferrite_core::sonde::{BAND, SECONDS};
+    use ferrite_core::sonde::BAND;
     use urs41::{Lla, Meas, Motion, Position, Status, Telemetry, STANDARD};
 
     /// The calibration's pieces a receiver reads, made up: the model's name (33, 34), and what the air's temperature,
@@ -192,7 +192,8 @@ pub mod sample {
 
     /// All four, the first heard `now_s`, the others up to 25 minutes before.
     pub fn feed(live: &SondeLive, now_s: u32) {
-        let ago = |s: u32| (now_s + SECONDS - s) % SECONDS;
+        // (late in their second, so that those from before the simulator's power-on are whole seconds ago too)
+        let ago = |s: u32| (now_s * 1000).wrapping_add(704).wrapping_sub(s * 1000);
         let down = |number, alt_m| Telemetry {
             status: Status { serial: *b"S4610234", number, flags: 3, ..Status::default() },
             position: Position::from_lla(Lla { lat_e7: 458_410_000, lon_e7: -751_120_000, alt_m }, Motion { speed_cm_s: 940, course: 141, climb_cm_s: -1_180 }, 11),
