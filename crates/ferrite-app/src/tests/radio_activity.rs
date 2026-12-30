@@ -2194,6 +2194,8 @@ fn random_use_keeps_modes_in_step() {
             RadioCmd::AcarsRx(f) => (Kind::Acars, *f != 0),
             #[cfg(feature = "sonde")]
             RadioCmd::SondeRx(f) => (Kind::Sonde, *f != 0),
+            #[cfg(feature = "sonde")]
+            RadioCmd::SondeSweep => (Kind::Sonde, true),
             _ => return None,
         })
     }

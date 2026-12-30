@@ -385,6 +385,9 @@ struct Radio {
     /// Radiosondes: likewise the UHF chip while the sonde screen is open.
     #[cfg(feature = "sonde")]
     sonde: Option<Freq10>,
+    /// Its sweep over the sondes' band, and whether the chip is on the sweep's point.
+    #[cfg(feature = "sonde")]
+    sonde_sweep: Option<(ferrite_core::sonde_sweep::Sweep, bool)>,
     /// HF-31, BCR-18: an SI4732 seek running (HF mode's or FM broadcast's), polled by the tick (MODE-7: no command
     /// waits for it).
     seek: Option<SiSeek>,
@@ -957,6 +960,11 @@ impl Radio {
         }
         // Never wait on a time already past: that wait fires at once, and this task runs above the UI.
         at = at.max(now_ms() + 1);
+        // The sondes' sweep: its wait at a point, which leaves the UI its time as the band scope's 2 ms does.
+        #[cfg(feature = "sonde")]
+        if self.sonde_sweep.is_some() && self.path.keyed().is_none() {
+            return Instant::now() + embassy_time::Duration::from_micros(ferrite_core::sonde_sweep::WAIT_US as u64);
+        }
         // The band scope waits its dwell between points (0.1 ms steps), listening or not at the tick.
         match &self.scope {
             // At least 2 ms between points whatever the dwell: each point is about 1.25 ms of BK4829 writes on a task
@@ -1098,6 +1106,8 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             acars: None,
             #[cfg(feature = "sonde")]
             sonde: None,
+            #[cfg(feature = "sonde")]
+            sonde_sweep: None,
             seek: None,
             counter: None,
             tsearch: None,

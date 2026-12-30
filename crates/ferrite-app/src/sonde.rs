@@ -3,7 +3,8 @@
 //!
 //! While the screen is open the Radio task has the UHF chip on [`App::sonde_freq`]
 //! ([`crate::screens::activity::Mode::Sonde`]); the DSP task's receiver runs once the radio says it listens there
-//! ([`App::sonde_decoding`]), and the UI task hands each frame to [`App::sonde_heard`].
+//! ([`App::sonde_decoding`]), and the UI task hands each frame to [`App::sonde_heard`]. A scan ([`crate::sonde_scan`])
+//! moves the frequency by itself.
 
 use crate::App;
 use core::cell::RefCell;
@@ -52,6 +53,11 @@ impl SondeLive {
 
     pub fn get(&self, i: u16) -> Option<Sonde> {
         self.log.borrow().list().get(i as usize).copied()
+    }
+
+    /// Frames read, of the sondes last heard on `freq`: another number after each more.
+    pub(crate) fn frames_on(&self, freq: Freq10) -> u32 {
+        self.log.borrow().list().iter().filter(|s| s.freq == freq).map(|s| s.frames as u32).sum()
     }
 
     /// Its model, such as "RS41-SGP"; empty while not known.

@@ -6,6 +6,7 @@ use crate::data::{Fix, Pos};
 use ferrite_core::freq::mhz;
 use ferrite_core::msg::{ModeLive, RadioCmd};
 use ferrite_core::sonde::{DEFAULT, KEEP, SECONDS};
+use ferrite_core::sonde_sweep::Peak;
 use ferrite_ui::gfx::{AMBER, GREEN};
 use ferrite_ui::widgets::HINT_Y;
 use crate::screens::lists::LIST_Y;
@@ -436,7 +437,7 @@ fn any_frame(r: &mut Rng) -> std::vec::Vec<u8> {
 
 /// One thing that happens to the screen, from the bytes: a frame, a key, the knob, a wait, the radio's state, our fix.
 fn happen(t: &mut T, op: u8, v: u8) {
-    const KEYS: [Key; 9] = [Key::Up, Key::Down, Key::Left, Key::Right, Key::Menu, Key::Exit, Key::Digit(4), Key::Digit(0), Key::Star];
+    const KEYS: [Key; 10] = [Key::Up, Key::Down, Key::Left, Key::Right, Key::Menu, Key::Exit, Key::Digit(4), Key::Digit(0), Key::Star, Key::Side(2)];
     match op % 8 {
         0..=2 => {
             let mut f = any_frame(&mut Rng::new(u64::from_le_bytes([op, v, t.t as u8, (t.t >> 8) as u8, 0, 0, 0, 1])));
@@ -447,7 +448,11 @@ fn happen(t: &mut T, op: u8, v: u8) {
         5 => t.knob(v as i8 % 20),
         6 => t.wait(100 + v as u32 * 20),
         _ => {
-            t.live.mode = if v & 1 != 0 { ModeLive::Sonde { freq: t.app.sonde_freq(), rssi: -100, open: v & 2 != 0 } } else { ModeLive::Off };
+            t.live.mode = match v % 5 {
+                0 | 1 => ModeLive::Sonde { freq: t.app.sonde_freq(), rssi: -100, open: v & 2 != 0 },
+                2 | 3 => ModeLive::SondeSweep { sweeps: v, n: v % 9, peaks: core::array::from_fn(|i| Peak { freq: mhz(400) + v as u32 * 2_300 + i as u32 * 2_000, over: v }) },
+                _ => ModeLive::Off,
+            };
             (t.app.set.units, t.app.set.coord_fmt) = (v >> 2 & 3, v >> 4 & 3);
             t.s.fix.set(t.s.fix.get().filter(|_| v < 230));
         }
@@ -497,4 +502,264 @@ fn sonde_clock() {
     assert!(t.app.now / 1000 < SECONDS / 2, "past the clock's end");
     hear(&mut t, &frame(&said()));
     t.shows("0 s");
+}
+
+/// Something sending on the made-up band: its frequency, how far over the noise (dB), and a sonde's second: when its
+/// frames start (ms), and until when it sends at all.
+#[derive(Clone, Copy)]
+struct OnAir {
+    freq: u32,
+    over: f32,
+    /// None: a steady carrier.
+    phase: Option<u32>,
+    until: u32,
+    serial: [u8; 8],
+    /// Its frames come too damaged to read.
+    weak: bool,
+}
+
+const ON: OnAir = OnAir { freq: 0, over: 20.0, phase: Some(0), until: u32::MAX, serial: *b"T9990001", weak: false };
+
+/// A radio beside the app that sweeps and listens as the Radio and DSP tasks do, on a band with these sending.
+struct Air {
+    all: std::vec::Vec<OnAir>,
+    sweep: Option<(ferrite_core::sonde_sweep::Sweep, f32)>,
+    on: u32,
+    /// On `on` since.
+    since: u32,
+    r: Rng,
+    /// Every frequency listened on.
+    tried: std::vec::Vec<u32>,
+}
+
+impl Air {
+    fn new(all: &[OnAir], seed: u64) -> Self {
+        Air { all: all.to_vec(), sweep: None, on: 0, since: 0, r: Rng::new(seed), tried: std::vec::Vec::new() }
+    }
+
+    fn noise(&mut self) -> f32 {
+        (0..12).map(|_| self.r.byte() as f32 / 256.0).sum::<f32>() - 6.0
+    }
+
+    fn level(&mut self, f: u32, ms: u32) -> f32 {
+        let mut db = -95.0 + 1.3 * self.noise();
+        for x in self.all.clone() {
+            let khz = f.abs_diff(x.freq) as f32 / 100.0;
+            // as measured: 3 dB less at 5 kHz, 12 at 7.5, gone at 10
+            let lost = if khz <= 5.0 { khz * 0.6 } else { 3.0 + (khz - 5.0) * 3.6 };
+            let sends = ms < x.until && x.phase.is_none_or(|p| (ms + 1000 - p) % 1000 < 600);
+            if sends && khz < 15.0 {
+                db = db.max(-95.0 + x.over - lost);
+            }
+        }
+        db
+    }
+
+    /// `ms` go by, in slices of 20.
+    fn run(&mut self, t: &mut T, ms: u32) {
+        for _ in 0..ms / 20 {
+            for c in t.cmds() {
+                match c {
+                    RadioCmd::SondeRx(f) => {
+                        (self.sweep, self.on, self.since) = (None, f, t.t);
+                        self.tried.push(f);
+                    }
+                    RadioCmd::SondeSweep => {
+                        (self.sweep, self.on) = (Some((ferrite_core::sonde_sweep::Sweep::new(), 0.0)), 0);
+                        t.live.mode = ModeLive::SondeSweep { sweeps: 0, n: 0, peaks: Default::default() };
+                    }
+                    _ => {}
+                }
+            }
+            if let Some((mut s, mut left)) = self.sweep.take() {
+                left += 20.0;
+                while left >= 3.6 {
+                    left -= 3.6;
+                    let level = self.level(s.point().unwrap(), t.t);
+                    s.read(((level + 160.0) * 2.0) as u16);
+                    if s.point().is_none() {
+                        if let ModeLive::SondeSweep { sweeps, n, peaks } = &mut t.live.mode {
+                            (*sweeps, *n, *peaks) = (sweeps.wrapping_add(1).max(1), s.peaks().len() as u8, Default::default());
+                            peaks[..s.peaks().len()].copy_from_slice(s.peaks());
+                        }
+                        s = ferrite_core::sonde_sweep::Sweep::new();
+                    }
+                }
+                self.sweep = Some((s, left));
+            } else if self.on != 0 {
+                t.live.mode = ModeLive::Sonde { freq: self.on, rssi: -95, open: true };
+                for x in self.all.clone() {
+                    let Some(p) = x.phase else { continue };
+                    let into = (t.t + 1000 - p) % 1000;
+                    // a frame just ended: heard if the radio was there for all of it, and read if near enough
+                    if (600..620).contains(&into) && t.t < x.until && t.t - self.since >= 640 && self.on.abs_diff(x.freq) <= 500 {
+                        let mut f = frame(&Telemetry { status: Status { serial: x.serial, number: (t.t / 1000) as u16, ..Status::default() }, ..said() });
+                        if x.weak || self.on.abs_diff(x.freq) > 300 {
+                            f[8..].iter_mut().step_by(3).for_each(|b| *b ^= 0x5A);
+                        }
+                        t.app.sonde_heard(&t.s, &mut f);
+                    }
+                }
+            }
+            t.t += 20;
+            t.app.tick(t.t, &t.live, &t.s);
+        }
+        t.draw();
+    }
+
+    /// Until the scan ends by itself; how long it took, ms.
+    fn ends(&mut self, t: &mut T, max: u32) -> Option<u32> {
+        let from = t.t;
+        while t.app.radio.sonde_scan.is_some() {
+            if t.t - from > max {
+                return None;
+            }
+            self.run(t, 100);
+        }
+        self.run(t, 100);
+        Some(t.t - from)
+    }
+}
+
+/// SIDE2 on the list: over the band, each strong spot listened to, the sondes in the list; it ends on the strongest.
+#[test]
+fn a_scan_finds_them() {
+    let mut t = sondes(false);
+    let on = |freq, over, phase, serial: &[u8; 8]| OnAir { freq, over, phase: Some(phase), serial: *serial, ..ON };
+    let mut air = Air::new(
+        &[
+            OnAir { freq: mhz(400), over: 25.0, phase: None, ..ON }, // a carrier, the strongest of all
+            on(mhz(401) + 29_500, 12.0, 300, b"T9990001"),
+            on(mhz(404) + 8_000, 22.0, 900, b"T9990002"),
+            on(mhz(405) + 90_500, 15.0, 50, b"T9990003"),
+        ],
+        7,
+    );
+    air.run(&mut t, 500);
+    assert_eq!(t.app.screen.hints(&t.app).as_slice()[2], ("SIDE2", "Scan"));
+    t.tap(Key::Side(2));
+    air.run(&mut t, 1000);
+    assert_eq!(t.app.screen.hints(&t.app).as_slice()[2], ("SIDE2", "Stop"));
+    t.shows("400-406 scanning");
+    t.shows("Scanning 400-406 MHz");
+    assert!(line(&t).contains("scan=\"sweep\"") && line(&t).contains("radio=0"), "{}", line(&t));
+    air.run(&mut t, 4000);
+    t.shows("400.000 scanning"); // the highest first
+    assert!(line(&t).contains("scan=\"400.000\""), "{}", line(&t));
+    let took = air.ends(&mut t, 20_000).expect("it ends");
+    assert!(took < 12_000, "{took} ms");
+    assert_eq!((t.s.sonde.len(), t.app.sonde_freq()), (3, mhz(404) + 8_000));
+    t.wait(1000);
+    t.shows("404.080 receiving");
+    assert_eq!(air.on, mhz(404) + 8_000);
+    // and it listens on there
+    let n = t.s.sonde.frames_on(mhz(404) + 8_000);
+    air.run(&mut t, 5000);
+    assert!(t.s.sonde.frames_on(mhz(404) + 8_000) >= n + 4);
+}
+
+/// Nothing there, or nothing that is a sonde: it goes on until SIDE2, and then the screen is back where it was. A steady
+/// carrier is listened to once a minute, not every round.
+#[test]
+fn a_scan_that_finds_nothing() {
+    let mut t = sondes(false);
+    t.app.sonde_tune(mhz(402) + 30_000).unwrap();
+    let mut air = Air::new(&[OnAir { freq: mhz(403) + 50_000, over: 25.0, phase: None, ..ON }], 3);
+    air.run(&mut t, 500);
+    t.tap(Key::Side(2));
+    air.run(&mut t, 55_000);
+    assert!(t.app.radio.sonde_scan.is_some() && t.s.sonde.is_empty());
+    assert_eq!(air.tried.iter().filter(|f| **f == mhz(403) + 50_000).count(), 1);
+    air.run(&mut t, 20_000);
+    assert_eq!(air.tried.iter().filter(|f| **f == mhz(403) + 50_000).count(), 2);
+    t.tap(Key::Star); // the screen went dark meanwhile: a key only wakes it
+    t.tap(Key::Side(2));
+    air.run(&mut t, 200);
+    assert!(t.app.radio.sonde_scan.is_none());
+    assert_eq!((air.on, t.app.sonde_freq()), (mhz(402) + 30_000, mhz(402) + 30_000));
+    t.wait(1000);
+    t.shows("402.300 receiving");
+}
+
+/// A sonde whose frames can't be read is tried every round, for it is one; once they can, the scan ends there. One that
+/// falls silent before it is listened to is passed over.
+#[test]
+fn a_weak_sonde_and_one_that_goes() {
+    let mut t = sondes(false);
+    let f = mhz(401) + 20_000;
+    let mut air = Air::new(&[OnAir { freq: f, weak: true, ..ON }, OnAir { freq: mhz(405), over: 30.0, until: t.t + 5_000, serial: *b"T9990009", ..ON }], 5);
+    air.run(&mut t, 500);
+    t.tap(Key::Side(2));
+    air.run(&mut t, 40_000);
+    assert!(t.app.radio.sonde_scan.is_some() && t.s.sonde.is_empty());
+    assert_eq!(air.tried.iter().filter(|x| **x == mhz(405)).count(), 1);
+    assert!((3..=5).contains(&air.tried.iter().filter(|x| **x == f).count()), "{:?}", air.tried);
+    air.all[0].weak = false;
+    assert!(air.ends(&mut t, 15_000).is_some());
+    assert_eq!((t.s.sonde.len(), t.app.sonde_freq()), (1, f));
+}
+
+/// What goes by the screen's own frequency stops a scan and has it back first: ◀▶, a typed one, # and PTT, which never
+/// sends where the scan was. Leaving ends it too.
+#[test]
+fn keys_in_a_scan() {
+    let own = mhz(402) + 30_000;
+    for wait in [2_000, 6_000] {
+        for k in [Key::Right, Key::Left, Key::Digit(4), Key::Hash, Key::Exit] {
+            let mut t = sondes(false);
+            t.app.sonde_tune(own).unwrap();
+            let mut air = Air::new(&[OnAir { freq: mhz(405), phase: None, ..ON }], 1);
+            air.run(&mut t, 200);
+            t.tap(Key::Side(2));
+            air.run(&mut t, wait);
+            assert_eq!(t.app.radio.sonde_scan.unwrap().sweeping(), wait == 2_000);
+            t.tap(k);
+            assert!(t.app.radio.sonde_scan.is_none(), "{k:?}");
+            let to = match k {
+                Key::Right => own + 1_000,
+                Key::Left => own - 1_000,
+                _ => own,
+            };
+            assert_eq!(t.app.sonde_freq(), to, "{k:?}");
+            air.run(&mut t, 200);
+            assert_eq!(air.on, if k == Key::Exit { 0 } else { to }, "{k:?}");
+        }
+        let mut t = sondes(false);
+        t.app.sonde_tune(own).unwrap();
+        t.app.set.extend_tx = true;
+        let mut air = Air::new(&[OnAir { freq: mhz(405), phase: None, ..ON }], 1);
+        air.run(&mut t, 200);
+        t.tap(Key::Side(2));
+        air.run(&mut t, wait);
+        t.ptt(true);
+        assert!(t.app.radio.sonde_scan.is_none());
+        assert_eq!((t.name(), t.app.sonde_freq()), ("Sonde TX", own));
+        t.ptt(false);
+    }
+}
+
+/// Any frequency in 5 kHz steps, any moment of its second, one or two of them, as weak as the test sender's lowest power:
+/// found in one round nearly always, and on the right frequency.
+#[test]
+fn scans_at_random() {
+    let mut r = Rng::new(0x5CA7);
+    let (mut slow, n) = (0, 150);
+    for k in 0..n {
+        let mut t = sondes(false);
+        let mut one = |serial: &[u8; 8]| OnAir { freq: mhz(400) + 1_000 + r.u32() % 1_190 * 500, over: 11.0 + (r.byte() % 20) as f32, phase: Some(r.u32() % 1000), serial: *serial, ..ON };
+        let mut all = std::vec![one(b"T9990001")];
+        if k % 2 == 1 {
+            let b = one(b"T9990002");
+            if b.freq.abs_diff(all[0].freq) > 3_000 {
+                all.push(b);
+            }
+        }
+        let mut air = Air::new(&all, k as u64 + 1);
+        air.run(&mut t, 200);
+        t.tap(Key::Side(2));
+        let took = air.ends(&mut t, 30_000).unwrap_or_else(|| panic!("{k}: not found"));
+        slow += (took > 9_500 || (t.s.sonde.len() as usize) < all.len()) as usize;
+        assert!(all.iter().any(|x| x.freq == t.app.sonde_freq()), "{k}: {} of {:?}", t.app.sonde_freq(), all.iter().map(|x| x.freq).collect::<std::vec::Vec<_>>());
+    }
+    assert!(slow * 20 <= n, "{slow} of {n} took more than a round, or missed one of two");
 }

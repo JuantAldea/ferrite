@@ -198,6 +198,9 @@ pub struct RadioUi {
     pub sonde: Freq10,
     #[cfg(feature = "sonde")]
     pub sonde_sent: Freq10,
+    /// The scan SIDE2 started on the sonde screen.
+    #[cfg(feature = "sonde")]
+    pub sonde_scan: Option<crate::sonde_scan::SondeScan>,
     pub lease_drops: u8,
     /// SAFE-22.1: the relay guard's refusals as last seen ([`LiveAll::relay_held`]).
     pub relay_held: u8,
@@ -257,6 +260,8 @@ impl RadioUi {
             sonde: 0,
             #[cfg(feature = "sonde")]
             sonde_sent: 0,
+            #[cfg(feature = "sonde")]
+            sonde_scan: None,
             lease_drops: 0,
             relay_held: 0,
             zones: [0; 3],
@@ -523,7 +528,7 @@ impl App {
         }
         // Radiosondes: likewise
         #[cfg(feature = "sonde")]
-        if self.radio.mode == Mode::Sonde && self.sonde_freq() != self.radio.sonde_sent {
+        if self.radio.mode == Mode::Sonde && self.sonde_freq() != self.radio.sonde_sent && !self.radio.sonde_scan.is_some_and(|s| s.sweeping()) {
             self.start_cmds(Mode::Sonde);
             self.radio.lease_at = self.now;
         }
@@ -631,6 +636,7 @@ impl App {
             }
             #[cfg(feature = "sonde")]
             Mode::Sonde => {
+                self.sonde_scan_stop(); // it ends with the screen
                 self.radio.sonde_sent = 0;
                 self.out.push(RadioCmd::SondeRx(0));
             }

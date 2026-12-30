@@ -1,6 +1,7 @@
 //! Radiosondes (MENU 0 4 9): the sondes heard, in the order they were first heard, with each one's distance, height and
 //! the way to it; one sonde's page; and the page that sends (#, or PTT on any of them: [`crate::sonde_tx`]). While it is
-//! open the radio listens on the header's frequency ([`crate::sonde`]).
+//! open the radio listens on the header's frequency ([`crate::sonde`]); SIDE2 on the list scans for sondes
+//! ([`crate::sonde_scan`]).
 //!
 //! What can't be known is said, never guessed: a sonde without a GPS fix, encrypted, or of a kind that gives its
 //! position some other way has no place, or its last one, marked as old.
@@ -67,12 +68,20 @@ fn count(st: &impl ChannelStore) -> u16 {
 
 /// What the radio does, for the header (short: Ferrite XL's has room for 21 characters, the frequency's nine in them).
 fn listening(app: &App, live: &LiveAll) -> &'static [u8] {
+    if app.radio.sonde_scan.is_some() {
+        return b"scanning";
+    }
     match live.mode {
         ModeLive::Sonde { freq, open, .. } if freq == app.sonde_freq() => {
             if open { b"receiving" } else { b"listening" }
         }
         _ => b"off",
     }
+}
+
+/// A scan goes over the whole band just now, on no frequency.
+fn sweeping(app: &App) -> bool {
+    app.radio.sonde_scan.is_some_and(|s| s.sweeping())
 }
 
 /// Where it was last.
@@ -334,7 +343,11 @@ impl SondeScr {
         let here = cx.store.data().fix();
         let now_s = app.now / 1000;
         let mut f = Buf::<16>::new();
-        mhz_text(app.sonde_freq(), &mut f);
+        if sweeping(app) {
+            f.set(b"400-406");
+        } else {
+            mhz_text(app.sonde_freq(), &mut f);
+        }
         app.list_head(lcd, f.as_bytes(), listening(app, cx.live));
         let rows = self.cur.rows(n, ROWS2, &ALL, |row, i| {
             let Some(s) = cx.store.data().sonde().and_then(|l| l.get(i)) else { return };
@@ -373,7 +386,8 @@ impl SondeScr {
         app.rows_end(lcd, rows, ROWS2, ROW2_H);
         app.list_cue(lcd, self.cur, n, ROWS2, ROW2_H, rows, &ALL);
         if n == 0 {
-            let (why, what) = app.sonde_deaf().unwrap_or(("No sondes heard yet", "They send on 400-406 MHz"));
+            let what = if app.radio.sonde_scan.is_some() { "Scanning 400-406 MHz" } else { "They send on 400-406 MHz" };
+            let (why, what) = app.sonde_deaf().unwrap_or(("No sondes heard yet", what));
             app.empty(lcd, why.as_bytes(), what.as_bytes());
         }
     }
@@ -414,12 +428,20 @@ impl View for SondeScr {
     fn key(self, app: &mut App, e: KeyEvent, st: &impl ChannelStore) {
         use Press::*;
         let to = |app: &mut App, page| app.screen = Screen::Sonde(SondeScr { page, ..self });
+        // what goes by the screen's frequency has it back from a scan first
+        if matches!(
+            (e.key, e.press, self.page),
+            (Key::Digit(_) | Key::Left | Key::Right, Short, Page::List) | (Key::Hash, Short, Page::List | Page::Sonde)
+        ) {
+            app.sonde_scan_stop();
+        }
         match (e.key, e.press, self.page) {
             (Key::Exit, Short, Page::Send) if app.sonde_tx.busy() => app.sonde_stop(),
             (Key::Exit, Short, Page::List) => app.back(),
             (Key::Exit, Short, _) => to(app, Page::List),
             (Key::Menu, Short, Page::Send) => app.sonde_tx.place = !app.sonde_tx.place,
             (Key::Menu, Short, Page::List) if self.cur.sel < count(st) => to(app, Page::Sonde),
+            (Key::Side(2), Short, Page::List) => app.sonde_scan_toggle(),
             (Key::Hash, Short, Page::List | Page::Sonde) => to(app, Page::Send),
             (Key::Hash, Short, Page::Send) => app.sonde_tx.newer = !app.sonde_tx.newer,
             (Key::Left | Key::Right, Short | Repeat, Page::Sonde) => self.knob(app, if e.key == Key::Left { -1 } else { 1 }, st),
@@ -433,6 +455,7 @@ impl View for SondeScr {
     /// PTT sends from any of the pages, on the one that shows what goes out.
     fn ptt(self, app: &mut App, down: bool) {
         if down {
+            app.sonde_scan_stop(); // never on a frequency the scan was on
             app.screen = Screen::Sonde(SondeScr { page: Page::Send, ..self });
             app.sonde_ptt(true);
         } // (its release: `App::ptt_released`, whatever screen is up by then)
@@ -454,7 +477,7 @@ impl View for SondeScr {
         let ver = cx.store.data().sonde().map_or(0, |l| l.version());
         let tx = &app.sonde_tx;
         let sending = (self.page == Page::Send).then(|| (tx.busy(), (tx.out(), tx.number(), tx.sent), (tx.place, tx.newer), app.sonde_refusal().or(tx.refused).map(|r| app.sonde_why(r))));
-        if !app.gate((self, ver, app.now / 1000, cx.store.data().fix(), app.sonde_freq(), listening(app, cx.live), (app.sonde_deaf().is_some(), sending))) {
+        if !app.gate((self, ver, app.now / 1000, cx.store.data().fix(), app.sonde_freq(), (sweeping(app), listening(app, cx.live)), (app.sonde_deaf().is_some(), sending))) {
             return;
         }
         match self.page {
@@ -466,7 +489,8 @@ impl View for SondeScr {
 
     fn hints(self, app: &App) -> Hints {
         match self.page {
-            Page::List => hints!("OK" "Open", LR "Freq", "#" "Send"),
+            Page::List if app.radio.sonde_scan.is_some() => hints!("OK" "Open", "#" "Send", "SIDE2" "Stop"),
+            Page::List => hints!("OK" "Open", "#" "Send", "SIDE2" "Scan"),
             Page::Sonde => hints!(LR "Prev/next", "BACK" "List"),
             Page::Send if app.sonde_tx.busy() => hints!("BACK" "Stop"),
             Page::Send => hints!("PTT" "Send", "OK" "Position", "#" "Format"),

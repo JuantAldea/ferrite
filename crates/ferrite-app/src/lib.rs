@@ -65,6 +65,8 @@ pub mod acars;
 #[cfg(feature = "sonde")]
 pub mod sonde;
 #[cfg(feature = "sonde")]
+pub mod sonde_scan;
+#[cfg(feature = "sonde")]
 pub mod sonde_tx;
 pub mod screens;
 pub mod slotctl;
@@ -2051,6 +2053,8 @@ impl App {
         }
         screens::qmenu::expire(self); // HOME-17: 5 s idle, dark, locked or away from home
         self.acars_scan_tick(live, store); // ACARS-12
+        #[cfg(feature = "sonde")]
+        self.sonde_scan_tick(live, store);
         self.reconcile_mode(); // MODE-2: however the screen or a setting changed
         let home = matches!(self.screen, Screen::Home) && self.qmenu.is_none();
         self.keys.note_home(home, now); // the RM-08's EXIT on home

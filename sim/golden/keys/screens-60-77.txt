@@ -853,7 +853,7 @@ HASH       -> Sonde TX
 8          -> Frequency entry
 9          -> Frequency entry
 SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap SIDE1 again"
-SIDE2      -> =
+SIDE2      -> = | SondeSweep
 hold MENU  -> = | toast "No options here" ""
 hold BACK  -> Home | SondeRx(0); VoxScreen(true)
 hold UP    -> =

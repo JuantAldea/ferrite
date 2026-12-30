@@ -77,6 +77,9 @@ enum Fake {
     /// Radiosondes: the UHF chip on this frequency.
     #[cfg(feature = "sonde")]
     Sonde(Freq10),
+    /// It sweeps their band since t0 s.
+    #[cfg(feature = "sonde")]
+    SondeSweep { t0: f32 },
 }
 
 /// Carriers the scope and counter "hear": frequency and level (dBm).
@@ -522,6 +525,8 @@ impl FakeRadio {
             RadioCmd::SondeRx(0) => self.set(Fake::Off),
             #[cfg(feature = "sonde")]
             RadioCmd::SondeRx(f) => self.set(Fake::Sonde(f)),
+            #[cfg(feature = "sonde")]
+            RadioCmd::SondeSweep => self.set(Fake::SondeSweep { t0: self.now }),
             RadioCmd::SatRx(_) if !matches!(self.mode, Fake::Sat { .. }) => self.set(Fake::Sat { up: 0 }),
             RadioCmd::SatUp(f) => {
                 if let Fake::Sat { up } = &mut self.mode {
@@ -705,6 +710,17 @@ impl FakeRadio {
             Fake::Sonde(_) if self.path.relay() => ModeLive::Sonde { freq: 0, rssi: -127, open: false },
             #[cfg(feature = "sonde")]
             Fake::Sonde(freq) => ModeLive::Sonde { freq, rssi: -94, open: true },
+            // 4.4 s a sweep: a steady carrier, and the sample's sonde that goes up
+            #[cfg(feature = "sonde")]
+            Fake::SondeSweep { t0 } => {
+                let mut peaks = [ferrite_core::sonde_sweep::Peak::default(); ferrite_core::sonde_sweep::PEAKS];
+                let sweeps = ((t - t0) / 4.4).clamp(0.0, 255.0) as u8;
+                if sweeps != 0 {
+                    (peaks[0].freq, peaks[0].over) = (mhz(400), 40);
+                    (peaks[1].freq, peaks[1].over) = (mhz(403), 30);
+                }
+                ModeLive::SondeSweep { sweeps, n: if sweeps != 0 { 2 } else { 0 }, peaks }
+            }
         };
         // Transmit: speech, the mic level wandering 30-85%.
         if self.live.tx.keyed {

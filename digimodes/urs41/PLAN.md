@@ -661,40 +661,77 @@ A row on a sonde's page, "Last 10 s": ten blocks, a second each, the newest on t
 - **RAM:** 48 bytes, `Log` is 904.
 - **On the RT-950 Pro** (Dec 30, 2026), the everyday image, twice ten packets from a UV-K5 at its lowest power, with pauses and five of them spoiled past repair: the fifteen good ones read, the five spoiled ones amber, the pauses empty for as many seconds as they were long, and the row empty 11 s after the last packet. The second time it was compared with when the sonde receiver heard them: the same, second by second.
 
-### 10. Scanning for sondes (idea, nothing written yet)
+### 10. Scanning for sondes (done, and run on a radio)
 
 Finds the sondes sending in 400 to 406 MHz without being told a frequency: the band scope's way of measuring shows where something is, and the decoder says whether it is an RS41. Listening on every 10 kHz step for a packet would take over ten minutes.
 
-1. **Sweep** the band several times, and keep the strongest reading of each point. The scope has up to 240 points: 6 MHz at 25 kHz.
+1. **Sweep** the band several times, and keep the strongest reading of each point. In steps of 10 kHz, 601 points, and in four parts (see what was measured).
 2. **Pick the peaks** that stand out from the noise around them.
-3. **Look closer** around each in finer steps, for its centre: 25 kHz is too coarse to decode from.
-4. **Listen** there for 2 to 3 s. A packet read puts the sonde in the list; without one that frequency is left out for a while.
+3. **Listen** there for 2 to 3 s. A packet read puts the sonde in the list; without one that frequency is left out for a while.
 
-| Wait at a point | A sweep of 240 (worked out from the code, not timed) |
+**Measured on the RT-950 Pro** (Dec 30, 2026; a test image, a UV-K5 at its lowest power, ten packets a set):
+
+| | |
 | --- | --- |
-| 10 ms, the scope's default | about 2.4 s |
-| 2 ms, about its fastest | about 0.5 s |
+| The level after a move | drops to nothing, climbs, and jumps to its true value after 2.0 ms. Read at 2 ms it was some 13 dB short; from there on it stays |
+| A point | the wait and 0.5 ms, by the band scope at 10 ms a point |
+| With the sonde decoder running | 8 ms a point whatever the wait: it runs before the radio's own task and has nearly all the time. So the scan has to switch it off |
+| How wide a sonde is | 2 to 4 dB less at 5 kHz from its centre, 12 at 7.5, gone at 10. Narrow receive is no better: 4 dB less noise, a narrower top |
+| 25 kHz steps, the sonde halfway | **not seen at all.** On a point: 17.5 dB above the noise |
+| The noise | -93 dBm on this desk, its highest point in a sweep about 7 dB above that. A steady carrier on 400.000 MHz, 11.5 dB above, with nothing sending |
 
-- **One sweep isn't enough:** a sonde sends 0.6 s of every second. Five sweeps would catch about 99 % of those strong enough, if they fall at different moments of that second. So a sweep must not last a whole or half second, or it would meet the same silence every time.
-- **An estimate:** 5 to 15 s for the band, and some 3 s for each peak.
+- **10 kHz steps, on whole tens:** never more than 5 kHz off, which is enough to see a sonde but not to read it: 0 of 6 packets heard 5 kHz off could be corrected. So where two points beside each other stand out about as much, the scan listens halfway between them.
+- **Two looks at each point, 0.4 to 0.6 s apart, are enough:** a sonde sends 0.6 s of every second, and its silence is too short to hide it from both. One look finds 60 %, and any number of them a whole second apart no more than that.
+- **So four parts of some 150 points, each swept twice before the next:** with 3 ms at a point 4.4 s for the band (worked out from the above). Then 2 to 7 s for each peak: longer where packets come but can't be read.
+- **A peak** is 6.5 dB or more above the middle of its part. The UV-K5 stood out by 7 to 12 dB, and by the least halfway between two points; the noise got to 6.
+- **Tried from the computer before it was written,** on the test image: a script swept, picked the peaks and tuned to them, the UV-K5 on frequencies the script's looking part wasn't told. With peaks from 5 dB on it found all of 16, on the six frequencies of the test list each time to the kHz.
+- **Reading is the weaker half here:** the sonde receiver, going through the same six frequencies, read the sonde on all six; the RT-950 Pro found all six and read it on one, for its sweeps took up to 7.7 s of the ten packets (a computer in between, the decoder on), and on 400.810 and 405.905 what came was too damaged, three packets in a row.
+- **The UV-K5 doesn't fall silent between its packets:** its carrier was there in 70 of 70 moves to its frequency, at any moment of the second. So it can't show whether a sonde's silence hides it; the simulator has to, or packets sent one by one.
 - **Weak sondes can be missed:** the decoder may read one that doesn't stand out in a sweep.
 - **Strength doesn't say what it is.** Other kinds of sonde and interference are peaks too; only a packet read counts.
 - **It can't sweep and decode at once** on the same chip, so a sonde being followed loses packets during a sweep.
 - **PR 836 scans too,** 400.160 to 405.990 MHz.
 
-To settle: the shortest wait that still reads the right strength; how far a peak must stand out; whether it stops at the first sonde or goes on and collects them; the key that starts and stops it, and what the screen shows meanwhile.
+**What was written:** `ferrite-core/src/sonde_sweep.rs` (where to tune, which points stand out), the Radio task's `sonde_sweep` and `sonde_point`, and `ferrite-app/src/sonde_scan.rs` (what to listen to, for how long, and when it ends).
+
+- **SIDE2 on the list starts and stops it,** as on the ACARS list. The header says "400-406 scanning" in a sweep, and the frequency it listens on.
+- **A round:** a sweep, then the peaks, the highest first. Every sonde read goes in the list. After a round that had any, it ends on the strongest. Otherwise it goes on until it is stopped, and then the screen is back on its own frequency.
+- **A peak without a packet** (a steady carrier) is left out for a minute. One whose packets can't be read isn't: it is a sonde.
+- **◀▶, a typed frequency, # and PTT end it** and have the screen's own frequency back first, so nothing is ever sent where the scan was.
+- The three hints at the bottom are now OK, # and SIDE2: ◀▶ still changes the frequency.
 
 To test, in this order:
 
-1. **Measure on a radio, before anything is written.** The band scope is there, and a test image sends its bars over the cable. The UV-K5 at its lowest power, ten packets a setting: the strength read with 10, 5, 2 and 1 ms at a point; how long a sweep really takes; how far a sonde stands out from the noise, on a point and halfway between two. This settles the wait and the height of a peak.
-2. **In the simulator:** no sonde, one, several at once; one halfway between two points; a steady carrier, passed over since no packet is read; one that falls silent halfway. And thousands of random starts, for how often a sonde's silence hides it: the 99 % above is only worked out.
+1. **Measured on a radio before anything was written:** done, above. Still to be timed: a whole sweep of 10 kHz steps at 3 ms.
+2. **In the simulator: done.** No sonde, one, several at once; one 5 kHz off a point; a steady carrier; one that can't be read; one that falls silent halfway; every key in a scan. 6,000 random sweeps at the UV-K5's strength missed one sonde, halfway between two points; 150 whole scans with random sondes all ended on one of them.
 3. **The whole scanner on the air.** Each scan may need more than ten packets, as the UV-K5 has to send until it ends.
-   - Found: a script picks the UV-K5's frequency at random and doesn't tell the radio. Whether it is found, how far off, and after how long.
-   - Nothing sending: the list stays empty.
+   - Found: a script sets the UV-K5 (`--freq`) to 400.810, 401.295, 402.500, 403.640, 404.085 and 405.905 MHz in random order and presses SIDE2. Whether it is found, how far off, and after how long. The sonde receiver scans the same six and says whether the packets were good.
+   - **Done: 6 of 6,** on Dec 30, 2026: each ended on the exact frequency with the sonde in the list, after 5.3 to 15.6 s; no packet came damaged. The sonde receiver read all six too. A sweep takes 4.4 s on the radio, as worked out.
+   - **What made the slow ones slow:** the sonde was always the first peak listened to and read at once, but the round goes on over the rest: the carrier on 400.000 and up to three points of noise between 401.3 and 402 MHz, 2.3 s each.
+   - **A first run read nothing,** though it stopped on the right frequency all six times: the UV-K5 stood where it came in at -84 to -88 dBm, not -75.5 as before. There 0 of 40 packets on 402.500 could be read, with or without a scan before; moved back, 10 of 10. The sonde receiver's level, -94 dBm, was the same in both places. So a scan sees sondes some dB too weak to read.
+   - Nothing sending: the list stays empty. **Done:** 26 s, 400.000 listened to once, one point of noise once, nothing in the list, and back on the frequency from before.
    - Weak: the UV-K5 further and further away until the scan misses it, then whether the decoder still reads it when told the frequency. That is the range the scan costs.
 4. **A real sonde in flight,** on a day of a launch with the antenna on, against what SondeHub shows flying and where.
 
-Not covered by the bench: two sondes at once on the air, with the UV-K5 the only sender (the simulator has that case); and the sonde receiver confirms only what is sent on the frequency it is set to.
+Not covered by the bench: two sondes at once on the air, with the UV-K5 the only sender (the simulator has that case).
+
+### 11. Sondes on slot C (idea, nothing written yet)
+
+Slot C listens for a sonde in the background, as it does for APRS and in Pager mode, while home and slots A and B are used. Today the receiver runs only with the sonde screen open. C's card on home shows the serial, height, distance and age, and the list fills by itself.
+
+- **APRS, pagers or sondes, one at a time:** there is one decoder slot in memory, and all three would use slot C.
+- **The UHF chip is taken all the time,** since any moment away can cost a packet. A or B on VHF has the other chip; on UHF it has to share. APRS has a setting for who wins a shared chip (0 5 9 7), and this needs one like it.
+- **The audio of A and B must stay out of the decoder's.** How the two chips' audio is kept apart hasn't been looked at; it comes first.
+- **The processor is the largest risk.** The sonde screen is about 56 % busy while a sonde is heard and 87 to 90 % while none is. A and B at work add to that, so it may have to search with fewer than three filters.
+- **No key tone** while it listens, as on the sonde screen: more noticeable on home.
+- **Sending on A or B** loses the packets of that time.
+- **Battery Save** can't put that chip to sleep.
+
+Start with a fixed frequency and a plain card. The scan (10) could set the frequency later.
+
+To settle: whether the audio can be kept apart; who wins the UHF chip; where in the menu it is turned on; what happens to it in Low Power Mode, where APRS and Pager mode give slot C back.
+
+To test: in the simulator, the change between APRS, Pager mode and this, and slot C as it was afterwards; A and B on VHF and on UHF; sending; Low Power Mode. On a radio, ten packets from the UV-K5 at its lowest power each time: on home alone, with a voice signal on VHF, with one on UHF, and with keys pressed, reading the processor's load and the packets lost.
 
 ## Cost
 

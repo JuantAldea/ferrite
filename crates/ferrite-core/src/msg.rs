@@ -262,6 +262,10 @@ pub enum RadioCmd {
     /// screen is open; the rest as [`RadioCmd::AcarsRx`]. 0 leaves.
     #[cfg(feature = "sonde")]
     SondeRx(Freq10),
+    /// The same chip sweeps the sondes' band for what stands out ([`crate::sonde_sweep`]), again and again, until the next
+    /// [`RadioCmd::SondeRx`].
+    #[cfg(feature = "sonde")]
+    SondeSweep,
 }
 
 /// [`RadioCmd::SatRx`]: satellite mode on with nothing tuned (no pass open yet).
@@ -1025,6 +1029,9 @@ pub enum ModeLive {
     /// Radiosondes: the same of the UHF chip.
     #[cfg(feature = "sonde")]
     Sonde { freq: Freq10, rssi: i16, open: bool },
+    /// It sweeps the sondes' band: the whole sweeps so far, and the last one's peaks, the highest first.
+    #[cfg(feature = "sonde")]
+    SondeSweep { sweeps: u8, n: u8, peaks: [crate::sonde_sweep::Peak; crate::sonde_sweep::PEAKS] },
 }
 
 /// The SI4732's receive settings from the UI (BCR-32, HF-35; decision 292), packed to keep [`RadioCmd`] small.

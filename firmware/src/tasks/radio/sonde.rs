@@ -6,14 +6,20 @@
 //! heard until that slot moves.
 
 use super::*;
+use ferrite_core::sonde_sweep::{Peak, Sweep, PEAKS};
 
 /// The sonde mode's own index in [`Radio::tuned`] (after ACARS's).
 pub(super) const SONDE_TUNED: u8 = 8;
 
 impl Radio {
     /// On (or retuned) at `f`, or off with 0: everything back as before (the next tick retunes the slots and the active
-    /// slot's receive path).
-    pub(super) async fn sonde_rx(&mut self, f: Freq10) {
+    /// slot's receive path). With `sweep` the chip, set up as for listening, goes over the band again and again
+    /// ([`Sweep`]); the DSP task's decoder waits meanwhile: it runs above this task, and with it a point takes 8 ms, not
+    /// 3.5.
+    pub(super) async fn sonde_rx(&mut self, f: Freq10, sweep: bool) {
+        if self.sonde_sweep.take().is_some() {
+            self.tuned = [None; 2]; // the chip is on some point
+        }
         if f == 0 {
             if self.sonde.take().is_some() {
                 self.tuned = [None; 2];
@@ -35,6 +41,41 @@ impl Radio {
         }
         if self.path.keyed().is_none() {
             self.sonde_tune(f).await;
+        }
+        if sweep {
+            self.sonde_sweep = Some((Sweep::new(), false));
+            self.live.mode = ModeLive::SondeSweep { sweeps: 0, n: 0, peaks: [Peak::default(); PEAKS] };
+        }
+    }
+
+    /// The sweep's turn: the level at the point the chip has been on for the wait, and on to the next.
+    fn sonde_point(&mut self, n: u8) {
+        let Some((sweep, on)) = self.sonde_sweep.as_ref() else { return };
+        let (point, on) = (sweep.point(), *on);
+        let level = if on { self.chip(n).rssi() } else { 0 };
+        let mut next = point;
+        if let (true, Some((sweep, _))) = (on, self.sonde_sweep.as_mut()) {
+            sweep.read(level);
+            next = sweep.point();
+            if next.is_none() {
+                if let ModeLive::SondeSweep { sweeps, n, peaks } = &mut self.live.mode {
+                    let all = sweep.peaks();
+                    (*n, *peaks) = (all.len() as u8, [Peak::default(); PEAKS]);
+                    peaks[..all.len()].copy_from_slice(all);
+                    *sweeps = sweeps.wrapping_add(1).max(1); // (0: none yet)
+                }
+                *sweep = Sweep::new();
+                next = sweep.point();
+            }
+        }
+        if let Some(f) = next {
+            let w = self.sqcal.rx_word(f); // CAL-12
+            let bk = self.chip(n);
+            bk.set_freq(w * 10);
+            bk.rx_on();
+        }
+        if let Some((_, on)) = self.sonde_sweep.as_mut() {
+            *on = true;
         }
     }
 
@@ -64,13 +105,21 @@ impl Radio {
         if self.path.keyed().is_some() {
             return self.tx_tick(now_ms() as u32).await;
         }
-        self.sonde_tune(f).await; // only what changed (back after an unkey, which cleared `tuned`)
         let n = Sel::rx(f).chip();
+        if let Some((_, on)) = self.sonde_sweep.as_mut().filter(|_| self.tuned[n as usize] != Some((SONDE_TUNED, f))) {
+            *on = false; // set up anew first: whatever it reads now isn't the point's level
+        }
+        self.sonde_tune(f).await; // only what changed (back after an unkey, which cleared `tuned`)
         // not listening: no such chip, not on it, or the antenna's path is another's (the relay)
         if !self.has(n) || self.tuned[n as usize] != Some((SONDE_TUNED, f)) || self.path.rx_now() != Rx::Bk(Sel::rx(f)) {
             speaker(false);
+            self.sonde_sweep = None;
             self.live.mode = ModeLive::Sonde { freq: 0, rssi: -127, open: false };
             return;
+        }
+        if self.sonde_sweep.is_some() {
+            speaker(false);
+            return self.sonde_point(n);
         }
         let bk = self.chip(n);
         let (rssi, st) = (bk.rssi_dbm(), bk.status());

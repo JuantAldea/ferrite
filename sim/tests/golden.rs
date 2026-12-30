@@ -927,6 +927,9 @@ fn sondes_match_their_goldens() {
     r.sim.store().data().sonde().expect("sondes built in").clear();
     r.wait(1000);
     failures.extend(check("sonde-none", &r.sim.screen_rgb()));
+    r.press(Key::Side(2));
+    r.wait(2000);
+    failures.extend(check("sonde-scanning", &r.sim.screen_rgb()));
     r.press(Key::Exit);
     r.sim.app_mut().set_vfo(0, ferrite_core::freq::mhz(28));
     r.sim.jump(at);

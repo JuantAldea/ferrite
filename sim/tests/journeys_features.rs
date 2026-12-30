@@ -499,6 +499,26 @@ fn sondes() {
     assert!(r.take_cmds().contains(&RadioCmd::SondeRx(0)), "the radio let go");
 }
 
+/// SIDE2 on the sondes' list scans 400 to 406 MHz: the steady carrier on 400.000 is listened to and passed over, the sonde
+/// on 403.000 is read, and the radio stays there. A second SIDE2 stops a scan, back on the frequency from before.
+#[cfg(feature = "sonde")]
+#[test]
+fn sonde_scan() {
+    let mut r = Radio::new();
+    r.menu("0 4 9").wait(500);
+    r.sim.store().data().sonde().expect("sondes built in").clear();
+    r.press(Key::Right).wait(500);
+    r.press(Key::Side(2)).wait(1000);
+    r.expect_text("400-406").expect_text("scanning").expect_text("Scanning 400-406 MHz");
+    r.press(Key::Side(2)).wait(500);
+    r.expect_text("403.010").expect_text("No sondes heard yet");
+    r.press(Key::Side(2)).wait(5500);
+    r.expect_text("400.000").expect_text("scanning");
+    r.wait(6000);
+    r.expect_text("403.000").expect_text("receiving").expect_text("T1250448");
+    assert_eq!(r.sim.store().data().sonde().map(|l| l.len()), Some(1));
+}
+
 /// Sending from the sonde screen: # opens its page, which says what is missing (Extend TX on 403.000) until it is there;
 /// PTT held sends a frame a second, the radio keyed only for each, and back to listening between and after.
 #[cfg(feature = "sonde")]

@@ -128,7 +128,9 @@ impl Radio {
             RadioCmd::SatRx(f) => self.sat_rx(f).await,
             RadioCmd::AcarsRx(f) => self.acars_rx(f).await,
             #[cfg(feature = "sonde")]
-            RadioCmd::SondeRx(f) => self.sonde_rx(f).await,
+            RadioCmd::SondeRx(f) => self.sonde_rx(f, false).await,
+            #[cfg(feature = "sonde")]
+            RadioCmd::SondeSweep => self.sonde_rx(ferrite_core::sonde::DEFAULT, true).await,
             RadioCmd::SatUp(f) => self.sat_up(f).await,
             #[cfg(feature = "tx")]
             RadioCmd::Transmit { slot: sat::SAT_SLOT, on } if self.sat.is_some() => {

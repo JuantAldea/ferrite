@@ -1229,7 +1229,8 @@ fn acars_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::acars::Acars
 }
 
 /// Radiosondes: `sonde page=list n=4 sel=0 freq=403.000 radio=1 bad=0` (radio: the decoder listening on the frequency;
-/// bad: frames that couldn't be read); on a sonde's page also ` serial="T1250448" place=known no=2474 age=0
+/// bad: frames that couldn't be read), and while a scan runs ` scan="sweep"`, or the frequency it listens on; on a
+/// sonde's page also ` serial="T1250448" place=known no=2474 age=0
 /// last10="#####.x###" lat=45.4108000 lon=-75.1165000 alt=12370 climb=5.2 temp=-52.4 humidity=38 pressure=183.0` (place:
 /// `none` nothing yet, `known`, `nofix`, `encrypted`, `unreadable`; last10: a mark for each of the last ten seconds, the
 /// oldest first, `#` a frame read, `x` one that couldn't be, `.` nothing; from lat on only with a position, its last;
@@ -1251,6 +1252,9 @@ fn sonde_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::sonde::Sonde
     screens::lists::mhz_text(app.sonde_freq(), &mut f);
     kq(l, "freq", f.as_bytes());
     kns(l, "radio bad", &[app.sonde_decoding(cx.live) as u32, heard.map_or(0, |a| a.bad()) as u32]);
+    if let Some(scan) = app.radio.sonde_scan {
+        kq(l, "scan", if scan.sweeping() { b"sweep" } else { f.as_bytes() });
+    }
     if s.page == Page::Send {
         let tx = &app.sonde_tx;
         kns(l, "sending sent position newer", &[tx.busy() as u32, tx.sent as u32, tx.place as u32, tx.newer as u32]);

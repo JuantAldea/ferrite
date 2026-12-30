@@ -111,7 +111,7 @@ impl Lease {
             #[cfg(feature = "sonde")]
             RadioCmd::SondeRx(0) => self.stop(Held::Sonde),
             #[cfg(feature = "sonde")]
-            RadioCmd::SondeRx(_) => self.start(Held::Sonde, now),
+            RadioCmd::SondeRx(_) | RadioCmd::SondeSweep => self.start(Held::Sonde, now),
             // The input task's, not the UI's: no sign the UI is running.
             RadioCmd::Accessory(_) => {}
             _ => self.renew(now),
