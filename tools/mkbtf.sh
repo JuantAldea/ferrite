@@ -14,9 +14,7 @@
 #   tools/mkbtf.sh tx-bench bench-extra   # target/ferrite-txbench-extra.btf: tx-bench with fsk and synthfsk
 #   tools/mkbtf.sh tx sonde   # target/ferrite-tx-sonde.btf: any build with the radiosondes (MENU 0 4 9, digimodes/urs41)
 #   tools/mkbtf.sh tx sonde no-sat   # target/ferrite-tx-sonde-no-sat.btf: any build without satellite mode
-#                             #   (MENU 0 3 6 greyed): 1.6 KB of RAM and 7.5 KB of flash back, 4 KB of it fast.
-#                             #   tx-bench with the radiosondes doesn't fit even so (8.7 KB over the fast flash's
-#                             #   budget, Dec 30, 2026)
+#                             #   (MENU 0 3 6 greyed): 1.6 KB of RAM and 7.5 KB of flash back, 4 KB of it fast
 #   tools/mkbtf.sh reader     # target/ferrite-reader.btf: the read-only reader image Ferrite Console backs a radio
 #                             #   up with (reader/, decision 264; replaced fw/apps/hwtest's). All of it runs from the
 #                             #   zero-wait flash (reader/memory.x checks), so no fast-flash audit.

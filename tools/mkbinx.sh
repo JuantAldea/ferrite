@@ -25,8 +25,7 @@
 #   tools/mkbinx.sh tx sonde no-sat   # target/ferrite-rm08-tx-sonde-no-sat.binX: any Ferrite build with the
 #                              # radiosondes (`sonde`: MENU 0 4 9, digimodes/urs41), without satellite mode (`no-sat`:
 #                              # MENU 0 3 6 greyed, 1.6 KB of RAM and 7.5 KB of flash back, 4 KB of it fast), or both.
-#                              # The transmit build has room for the radiosondes with satellite mode too, but only
-#                              # some 500 bytes of the fast flash's budget are left then (Dec 30, 2026)
+#                              # The transmit build has room for the radiosondes with satellite mode too
 #   just image receive rm08    # the same through just (`just image bringup rm08`, `just image reader rm08`)
 #
 # Every RM-08 build writes the SPI flash only inside ferrite_core::layout::WRITABLE (the RT-950 Pro's layout 3; the

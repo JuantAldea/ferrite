@@ -49,6 +49,7 @@ impl Radio {
     }
 
     /// The sweep's turn: the level at the point the chip has been on for the wait, and on to the next.
+    /// In slow flash (memory.x), as all of this file: once a point, 3 ms apart; the chip's writes it calls stay fast.
     fn sonde_point(&mut self, n: u8) {
         let Some((sweep, on)) = self.sonde_sweep.as_ref() else { return };
         let (point, on) = (sweep.point(), *on);
@@ -83,6 +84,7 @@ impl Radio {
     /// a few Hz, so every AF filter is bypassed and the soft limiter off; the rest of the way to the air is undone in the
     /// samples (`sonde::Send::TX`). [`Radio::unkeyed`] puts them back.
     #[cfg(feature = "tx")]
+    #[inline(never)] // in slow flash, not in the key-up: once a frame
     pub(super) fn sonde_flat(&mut self, n: u8) {
         self.tx.test_extra = Some((n, radio_chip::tx_test_extra(self.chip(n), true, 0, None)));
     }
@@ -110,6 +112,12 @@ impl Radio {
             *on = false; // set up anew first: whatever it reads now isn't the point's level
         }
         self.sonde_tune(f).await; // only what changed (back after an unkey, which cleared `tuned`)
+        self.sonde_listen(n, f);
+    }
+
+    /// The tick's turn once the chip is tuned: the sweep's next point, or the level for the screen and the speaker.
+    #[inline(never)] // in slow flash too, not in the tick
+    fn sonde_listen(&mut self, n: u8, f: Freq10) {
         // not listening: no such chip, not on it, or the antenna's path is another's (the relay)
         if !self.has(n) || self.tuned[n as usize] != Some((SONDE_TUNED, f)) || self.path.rx_now() != Rx::Bk(Sel::rx(f)) {
             speaker(false);

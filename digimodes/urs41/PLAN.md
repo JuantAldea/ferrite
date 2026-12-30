@@ -745,18 +745,44 @@ To test: in the simulator, the change between APRS, Pager mode and this, and slo
 | CPU, receiver | On an RT-950 Pro at 120 MHz: 87% busy on the sonde screen, 34% on the home screen (Dec 29, 2026), so the bank of three takes some 53%. No sample came late, but little is left. One receiver alone, counted in a Cortex-M4 emulator on noise: 8.3 million instructions a second, 8.8 while reading a frame. Since then one filter listens alone once it has proved the best: 37% of the bank's work, timed on a PC, and on the radio the sonde screen is 56% busy while a sonde is heard (one count of 10 s, the same day). With none heard it is as before |
 | CPU, sending | 3.3 million instructions a second at 48 kHz, counted the same way |
 | CPU, correction | 0.25 million instructions for a good frame, 0.4 million with 24 wrong bytes (1.6 ms), counted the same way; 0.3 KB of stack |
-| Flash | 30 KB in all, 19 KB of it in the fast flash (Dec 30, 2026) |
+| Flash | 30 KB in all, some 4 KB of it in the fast flash (Jan 1, 2027) |
 
-What each build has left on Ferrite 0.9.20 (Dec 30, 2026, everything here included): the stack to spare by `tools/stackcheck.py --nested`, and the fast flash used of its budget, 212 KB (`__fast_budget` in `firmware/memory.x`). `no-sat` leaves out satellite mode (MENU 0 3 6 is greyed, "not included"); it's a variant of `tools/mkbtf.sh` and `tools/mkbinx.sh`, as `sonde` is.
+What each build has left on Ferrite 0.9.20 (the fast flash Jan 1, 2027, everything here included): the stack to spare by `tools/stackcheck.py --nested`, and the fast flash used of its budget, 212 KB (`__fast_budget` in `firmware/memory.x`). `no-sat` leaves out satellite mode (MENU 0 3 6 is greyed, "not included"); it's a variant of `tools/mkbtf.sh` and `tools/mkbinx.sh`, as `sonde` is.
 
 | Build | Stack, before | `sonde` | `sonde no-sat` | Fast flash, before | `sonde` | `sonde no-sat` |
 | --- | --- | --- | --- | --- | --- | --- |
-| RT-950 Pro, receive | 18,100 B | 13,768 B | | 162.0 KB | 180.2 KB | |
-| RT-950 Pro, transmit | 17,276 B | 12,936 B | 14,576 B | 180.9 KB | 199.6 KB | 195.8 KB |
-| RM-08, transmit | 11,228 B | 6,632 B | 8,272 B | 192.9 KB | 211.5 KB | 207.6 KB |
-| Bench (`tx-bench`) | 12,652 B | 8,472 B | 10,112 B | 205.9 KB | **224.6 KB, over** | **220.7 KB, over** |
+| RT-950 Pro, receive | 18,100 B | 13,768 B | | 162.0 KB | 165.6 KB | |
+| RT-950 Pro, transmit | 17,276 B | 12,936 B | 14,576 B | 180.9 KB | 184.9 KB | 181.0 KB |
+| RM-08, transmit | 11,228 B | 6,632 B | 8,272 B | 192.9 KB | 196.8 KB | 192.9 KB |
+| Bench (`tx-bench`) | 12,652 B | 8,472 B | 10,112 B | 205.9 KB | 209.8 KB | 205.9 KB |
 
-So no build is short of RAM for the sondes any more (before 0.9.20 the RM-08's transmit build and the bench build were), and the RM-08's transmit build has them with satellite mode too, with 492 bytes of the fast budget left. The bench build can't have them, with or without `no-sat`: it was linked with a higher budget for these figures only. All of it would still be inside the 244 KB that are fast, so raising the budget is a decision for the maintainers. Bench steps 1 and 2 below use the bench build without `sonde`.
+So no build is short of RAM for the sondes any more (before 0.9.20 the RM-08's transmit build and the bench build were), and the RM-08's transmit build has them with satellite mode too, with 15.2 KB of the fast budget left. The bench build has them with satellite mode too, with 2.2 KB left; it was 1.5 KB over until Jan 1, 2027. Bench steps 1 and 2 below use the bench build without `sonde`.
+
+What runs once a frame is in the slow part of the flash, by name in `firmware/memory.x`: a frame corrected and read, its sensors and its place worked out, and one of ours built before it is sent. That gave 11 KB of the fast part back.
+
+Since Jan 1, 2027 these are there too, another 3.6 KB; not yet run on a radio:
+
+- **The Radio task's part,** once a tick or a point of the sweep, at a command or a key-up (`tasks/radio/sonde.rs`). The chip's writes it calls stay fast.
+- **The modulator,** though it runs for every sample: some 70 instructions each, about 0.1 ms for a block that plays for 2.7, and no receiver runs meanwhile.
+
+What stays fast, some 4.5 KB with what a build without `sonde` has of it:
+
+- **The receivers, 2.1 KB.** With no sonde heard the processor is 89 to 93% busy, some 53 of it theirs: a fifth slower and audio is lost.
+- **Bits of Ferrite's own functions, 1.4 KB:** whether the sonde screen has the chips, asked every tick; what may be sent; the audio line made ready, with interrupts off; the battery's read timed between two samples. Each is a few instructions, and a call would be as long.
+- **Fragments that the compiler shares between functions, 0.7 KB,** which `memory.x` can't tell apart, and small helpers.
+
+On an RT-950 Pro the first move, the 11 KB, costs no packets and no load that shows (Dec 30, 2026). Ten packets each from a UV-K5 beside it, to the image before the move and the one after; the damage was added on purpose, before the errors of the way over the air:
+
+| Wrong bytes added in each half | Before, read | After, read |
+| --- | --- | --- |
+| 0 | 10 of 10 | 10 of 10 |
+| 5 | 9 of 10 | 10 of 10 |
+| 8 | 7 of 10 | 9 of 10 |
+| 12, all that can be corrected | 0 of 10 | 0 of 10 |
+
+One or two packets more or less are chance with ten. The sonde screen was 91% busy before and 89 to 93% after with nothing heard, and 94% and 93% at the most, all read over the cable, which adds to it.
+
+Sending, from the same image in Dry TX: a sonde receiver decoded all 25 frames of one held PTT with the usual blocks, and all 25 of another with the newest sondes', 0.96 to 1.02 s apart, each with the right serial and position (Dec 30, 2026).
 
 ## Bench
 

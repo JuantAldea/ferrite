@@ -55,6 +55,7 @@ pub fn tx_check(f: Freq10, region: Region, extend: bool) -> Result<(), Refusal> 
 
 /// Whether the Radio task may key up for the sonde screen: with `data`, a frame, and never for voice; and where
 /// [`tx_check`] allows it, asked again there whatever the screen has checked.
+#[inline(never)] // in the firmware's slow flash, not in the key-up: once a frame
 pub fn may_send(data: bool, f: Freq10, region: Region, extend: bool) -> Result<(), Refusal> {
     if !data {
         return Err(Refusal::Locked);

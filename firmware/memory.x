@@ -112,6 +112,10 @@ SECTIONS
      * stay fast, short UI strings of those sizes with them (about 4 KB in the tx build, Oct 13, 2026). */
     /* ACARS's sample traffic (ACARS-8): the bench terminal's `acars feed` only. */
     *(.rodata.*5acars6sample6FRAMES*);
+    /* The made-up calibration our own radiosonde frames carry, 16 bytes of it a frame. */
+    *(.rodata.*5urs415dummy11CALIBRATION*);
+    /* Their pulse, read by the modulator (slow too, below). */
+    *(.rodata.*4udsp5gauss5PULSE*);
     /* The UI's match jump tables (the code that reads them is slow anyway). */
     *(.rodata..Lswitch.table.*11ferrite_app*);
     *(.rodata..Lswitch.table.*10ferrite_ui*);
@@ -185,6 +189,35 @@ SECTIONS
     /* ACARS (chapter 27b): a few frames a minute parsed and joined, the airline table searched when a screen draws. */
     *(.text.*12ferrite_core5acars*);
     *(.text.*12ferrite_core8airlines*);
+    /* Radiosondes: a frame a second corrected and read, the UI task's, and one of ours built before it is sent, the DSP
+     * task's. The receivers (`urs41::receive`, `bank`) stay fast: three of them take half the processor. */
+    *(.text.*7ferrite5tasks5sonde*);
+    *(.text.*12ferrite_core5sondeNt*3Log?*);
+    *(.text.*12ferrite_core5sonde5Sonde*3Log10unreadable*);
+    *(.text.*12ferrite_core5sondeNt*5Sonde?*);
+    *(.text.*12ferrite_core5sondeNt*4Send?*);
+    *(.text.*5urs412rs?*);
+    *(.text.*5urs415calib?*);
+    *(.text.*5urs415frame?*);
+    *(.text.*5urs413geo?*);
+    *(.text.*5urs415build?*);
+    *(.text.*5urs415dummy?*);
+    *(.text.*5urs415crc16*);
+    /* The Radio task's part of them: once a tick or a point of the sweep (3 ms apart), at a command or a key-up; the
+     * decoder set up, and a frame it has read passed on. */
+    *(.text.*7ferrite5tasks5radio5sonde*);
+    *(.text.*7ferrite5tasks3dsp11sonde_found*);
+    *(.text.*12ferrite_core8decoders9set_sonde*);
+    *(.text.*12ferrite_core5sonde8may_send*);
+    *(.text.*12ferrite_core5sonde8tx_check*);
+    *(.text.*12ferrite_core5sonde7amateur*);
+    *(.text.*12ferrite_core5sonde4band*);
+    *(.text.*12ferrite_core11sonde_sweep?*);
+    /* A frame of ours as audio, per sample and slow all the same: about 70 instructions each, some 0.1 ms for a block
+     * that plays for 2.7, and no receiver runs meanwhile. */
+    *(.text.*7ferrite5tasks3dsp10play_sonde*);
+    *(.text.*8OwnFrame*10play_sonde*);
+    *(.text.*5urs418modulate?*);
     /* SAME (DEC-19): a header parsed once per finished burst (the Radio task's), event and office names when a screen
      * draws. */
     *(.text.*12ferrite_core4same*);

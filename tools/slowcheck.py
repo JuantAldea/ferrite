@@ -36,6 +36,14 @@ SLOW_CALLS = {
     "Radio>::own_step": "chip owner table: a decoder's claim or release, once a tick (TX-49.2)",
     "Radio>::tx_take": "chip owner table: a key-up takes its chip, once per key-up (TX-49.2)",
     "Radio>::tx_release": "chip owner table: transmit lets go, once per unkey (TX-49.2)",
+    "sonde::Send>::air": "a radiosonde frame of ours built, once a frame, before it plays",
+    "Radio>::sonde_": "radiosondes: the Radio task's turn for them, once a tick or a point of the sweep, 3 ms apart",
+    "ferrite_core::sonde_sweep::": "the radiosondes' sweep: one point read, 3 ms apart",
+    "ferrite_core::sonde::may_send": "whether a radiosonde frame may go out: once per key-up",
+    "decoders::set_sonde": "the radiosondes' receivers set up: once when their screen opens",
+    "tasks::dsp::sonde_found": "a radiosonde frame read, passed on to the UI task: once a second",
+    "tasks::dsp::play_sonde": "a radiosonde frame of ours as audio: 0.1 ms for a block of 2.7, no receiver at work",
+    "urs41::modulate::": "the same frame's samples (play_sonde)",
     "ferrite_core::same::": "a SAME header parsed, once per finished burst (DEC-19)",
 }
 # Slow tables that interrupt context reads on purpose: none of them per sample or per tick. Each entry is (regex,
@@ -48,6 +56,7 @@ SLOW_TABLES = [
     (r"ferrite_core::txplan::", None, "the transmit plan's band tables: once per key-up"),
     (r"uafsk::fsk::Fsk<.*>::new\b", None, "the AFSK demodulator's set-up: once when a decoder starts"),
     (r"upocsag::demod::Receiver.*>::(new|batch)\b", None, "POCSAG set-up, and the baud of a batch: once per batch"),
+    (r"udsp::gauss::level\b", None, "the pulse of a radiosonde frame sent, and of the bench's test signals: two reads a sample, while only that plays"),
     (r"radio::start_chips", None, "BK4829 start-up registers (bk4829's init): once at power-on"),
     # The Radio task's own body is its start-up (the Radio struct's first state) and the wait loop; the per-tick work
     # is in Radio::tick / cmd / run, checked like everything else. Small tables only: a large one is a real table.
