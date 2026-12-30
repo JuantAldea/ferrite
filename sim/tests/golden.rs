@@ -901,7 +901,28 @@ fn sondes_match_their_goldens() {
         failures.extend(check(&format!("sonde-{name}"), &r.sim.screen_rgb()));
         r.press(Key::Right);
     }
+    // our own frames' page: what is missing on 403.000; ready, with our position; and one on the air
+    r.press(Key::Hash);
+    r.wait(1000);
+    failures.extend(check("sonde-tx-blocked", &r.sim.screen_rgb()));
+    for d in [4, 3, 2, 5] {
+        r.press(Key::Digit(d));
+    }
+    r.press(Key::Menu);
+    r.press(Key::Menu); // the position on
+    r.wait(4000);
+    failures.extend(check("sonde-tx-ready", &r.sim.screen_rgb()));
+    r.down(Key::PTT);
+    r.wait(400);
+    failures.extend(check("sonde-tx-sending", &r.sim.screen_rgb()));
+    r.up(Key::PTT);
+    r.wait(2000);
+    r.sim.app_mut().sonde_tx.sent = 0;
     r.press(Key::Exit);
+    for d in [4, 0, 3] {
+        r.press(Key::Digit(d));
+    }
+    r.press(Key::Menu);
     r.press(Key::Right); // off the one sending
     r.sim.store().data().sonde().expect("sondes built in").clear();
     r.wait(1000);

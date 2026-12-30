@@ -816,15 +816,16 @@ pub fn tx_test_restore<B: Bus>(bk: &mut Bk4829<B>, r: &TestRegs) {
 
 /// REG_47<0>: bypass all AF TX filters (the register table; the BK4819 app note's "digital walkie-talkie" setting).
 /// With it the 3.1 kHz wall of the `data` set-up is gone (bench, Oct 27, 2026; TERM-33.15).
-#[cfg(all(feature = "tx", feature = "bench"))]
+#[cfg(feature = "tx")]
 pub const TX_AF_BYPASS: u16 = 1;
 /// REG_2F<7:5>: the TX soft limiter's factor, 000 = off (the register table; 100 at power-on, 0x9890). <13:8> is the
 /// receive de-emphasis gain: kept.
-#[cfg(all(feature = "tx", feature = "bench"))]
+#[cfg(feature = "tx")]
 pub const TX_LIMITER: u16 = 0b111 << 5;
 
 /// TERM-33.15, TERM-33.16: what `bypass` and `eq`/`eq8` changed on the keyed chip, for [`tx_test_extra_restore`].
-#[cfg(all(feature = "tx", feature = "bench"))]
+/// (Radiosondes: a frame of ours goes out with `bypass` too.)
+#[cfg(feature = "tx")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExtraRegs {
     pub r47: u16,
@@ -838,7 +839,7 @@ pub struct ExtraRegs {
 /// (REG_2F<7:5> = 000); an equaliser's level (the bypass's 6.8 dB loss, TERM-33.16) comes partly from REG_7D's
 /// mic sensitivity (`mic_steps` 0.5 dB steps up, at most 0x3F) and REG_40's deviation field (`deviation`, the top
 /// four bits kept). Returns what was there.
-#[cfg(all(feature = "tx", feature = "bench"))]
+#[cfg(feature = "tx")]
 pub fn tx_test_extra<B: Bus>(bk: &mut Bk4829<B>, bypass: bool, mic_steps: u8, deviation: Option<u16>) -> ExtraRegs {
     let was = ExtraRegs { r47: bk.read(bk4829::reg::AF_OUT), r2f: bk.read(0x2F), r40: bk.read(bk4829::reg::DEVIATION), r7d: bk.read(bk4829::reg::MIC) };
     if bypass {
@@ -856,7 +857,7 @@ pub fn tx_test_extra<B: Bus>(bk: &mut Bk4829<B>, bypass: bool, mic_steps: u8, de
 }
 
 /// At the unkey, before [`tx_test_restore`]: the registers [`tx_test_extra`] found.
-#[cfg(all(feature = "tx", feature = "bench"))]
+#[cfg(feature = "tx")]
 pub fn tx_test_extra_restore<B: Bus>(bk: &mut Bk4829<B>, r: &ExtraRegs) {
     bk.write(bk4829::reg::AF_OUT, r.r47);
     bk.write(0x2F, r.r2f);

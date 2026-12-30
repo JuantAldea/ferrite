@@ -568,7 +568,7 @@ Thirteenth build (Dec 29, 2026): one press, 20 frames in 38 minutes, the radio o
 
 | Where | What |
 | --- | --- |
-| `ferrite-core/src/sonde.rs` | `tx_check`, the bands; `Send`, what a frame says; the frame built from it |
+| `ferrite-core/src/sonde.rs` | `tx_check`, the bands; `may_send`, the Radio task's question before a key-up; `Send`, what a frame says; the frame built from it |
 | `ferrite-app/src/sonde_tx.rs` | PTT, one frame a second, what stops it, the reasons it can't |
 | `ferrite-app/src/screens/sonde.rs` | the Send page |
 | `firmware/src/tasks/dsp.rs` | `play_sonde`, beside `play_sstv` and started the same way |

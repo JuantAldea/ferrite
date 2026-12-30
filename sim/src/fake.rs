@@ -193,6 +193,9 @@ pub struct FakeRadio {
     sonde_at: f32,
     #[cfg(feature = "sonde")]
     sondes: u16,
+    /// A frame of ours going out: when it ends (s).
+    #[cfg(feature = "sonde")]
+    pub sonde_ends: Option<f32>,
     /// An APRS packet going out on this slot until this time (s): the TX LED and keyed state for a moment.
     burst: Option<(u8, f32)>,
     /// DTMF-3's timing ([`RadioCmd::DtmfTiming`]: ms, delay in 10 ms) and a dialled sequence being sent until this
@@ -225,6 +228,8 @@ impl FakeRadio {
             sonde_at: 0.0,
             #[cfg(feature = "sonde")]
             sondes: 0,
+            #[cfg(feature = "sonde")]
+            sonde_ends: None,
             quiet: false,
             hint: None,
             fox: None,
@@ -303,6 +308,8 @@ impl FakeRadio {
         let f = match self.mode {
             Fake::Hf { freq, .. } if slot == 3 => freq,
             Fake::Sat { up } if slot == 4 => up,
+            #[cfg(feature = "sonde")]
+            Fake::Sonde(freq) if slot == ferrite_core::sonde::TX_SLOT => freq,
             _ => self.live.slots[slot as usize % 3].freq,
         };
         let req = Req {
@@ -322,6 +329,7 @@ impl FakeRadio {
             cal_window: true,
             batt_ok: true,
             power: self.power[slot as usize % 4],
+            stage_first: false,
         };
         let now = self.ms();
         let r = self.seq.key(&req, &mut self.path, now, &mut Steps::default());

@@ -255,11 +255,7 @@ pub fn data_key(app: &mut App, slot: u8, power: u8, what: &[u8]) -> bool {
     if app.remote_tx_refused() || !auto_tx(app, slot, what) {
         return false;
     }
-    data_begin(app);
-    app.sync_now(slot); // as a PTT's: all its settings before the key-up
-    let region = txplan::Region::ALL.iter().position(|&r| r == app.set.tx_region()).unwrap_or(0) as u8;
-    app.out.push(RadioCmd::TxPlan { tx: tx_freq(app, slot), region, extend: app.set.extend_tx, confirmed: false });
-    app.out.push(RadioCmd::TransmitData { slot, power, on: true });
+    key_data(app, slot, tx_freq(app, slot), power);
     true
 }
 
@@ -277,12 +273,18 @@ pub fn sstv_key(app: &mut App, slot: u8, power: u8) -> bool {
     if !auto_tx(app, slot, b"SSTV") {
         return false;
     }
-    data_begin(app); // TX-24.1: the broadcast stops first
+    key_data(app, slot, tx_freq(app, slot), power);
+    true
+}
+
+/// A data key-up on `tx` once its checks have passed: the broadcast stopped first (TX-24.1), as a PTT's all of the slot's
+/// settings, the plan, the key-up.
+pub(crate) fn key_data(app: &mut App, slot: u8, tx: Freq10, power: u8) {
+    data_begin(app);
     app.sync_now(slot);
     let region = txplan::Region::ALL.iter().position(|&r| r == app.set.tx_region()).unwrap_or(0) as u8;
-    app.out.push(RadioCmd::TxPlan { tx: tx_freq(app, slot), region, extend: app.set.extend_tx, confirmed: false });
+    app.out.push(RadioCmd::TxPlan { tx, region, extend: app.set.extend_tx, confirmed: false });
     app.out.push(RadioCmd::TransmitData { slot, power, on: true });
-    true
 }
 
 /// An automatic transmission refused or that couldn't be built, in a toast (TX-35): "Beacon not sent: no position".

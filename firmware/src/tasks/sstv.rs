@@ -8,7 +8,7 @@
 //!   once the Radio task says it's keyed, the picture goes to the DSP task ([`SSTV_TX`]), and when it's out
 //!   ([`SSTV_DONE`]) the slot unkeys. BACK stops it ([`SSTV_STOP`]).
 
-use super::dsp::{SSTV_DONE, SSTV_EV, SSTV_FRAME, SSTV_STOP, SSTV_TX};
+use super::dsp::{ToSend, SSTV_DONE, SSTV_EV, SSTV_FRAME, SSTV_STOP, SSTV_TX};
 use crate::chan::DSP;
 use crate::store::Store;
 use core::sync::atomic::Ordering::Relaxed;
@@ -91,7 +91,7 @@ impl Sstv {
             Tx::Keying { at_ms, send, slot, refusals } => {
                 if live.tx.keyed && live.tx.slot == slot {
                     SSTV_DONE.reset(); // an earlier picture's late end isn't this one's
-                    SSTV_TX.signal(send);
+                    SSTV_TX.signal(ToSend::Picture(send));
                     app.sstv.send = None;
                     app.sstv_sending(&send);
                     self.tx = Tx::Playing { at_ms: now_ms, slot };

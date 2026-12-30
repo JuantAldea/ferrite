@@ -737,6 +737,10 @@ impl App {
         // TX-39.1 (decision 438): a key-up's slot needn't be A-C (satellite mode keys SAT_SLOT, HF mode 3): named,
         // not looked up (a refused satellite key-up drew the TX refused screen here and faulted, Nov 22, 2026)
         if s as usize >= ferrite_core::msg::SLOTS {
+            #[cfg(feature = "sonde")]
+            if s == ferrite_core::sonde::TX_SLOT {
+                return b.set(b"Sonde");
+            }
             b.set(if s == crate::sat::SAT_SLOT { b"Satellite".as_slice() } else { b"HF mode" });
             return;
         }

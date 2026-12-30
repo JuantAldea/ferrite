@@ -9,7 +9,7 @@ use crate::App;
 use core::cell::RefCell;
 use ferrite_core::freq::Freq10;
 use ferrite_core::msg::{LiveAll, ModeLive};
-use ferrite_core::sonde::{Log, Sonde, BAND, DEFAULT, STEP};
+use ferrite_core::sonde::{band, Log, Sonde, BAND, DEFAULT, STEP};
 use ferrite_ui::text::Buf;
 
 /// The sondes heard since power-on.
@@ -81,20 +81,24 @@ impl App {
         }
     }
 
-    /// A frequency typed.
+    /// A frequency typed: the sondes' band, or an amateur band, where we may send and others do with converted sondes.
     pub(crate) fn sonde_tune(&mut self, f: Freq10) -> Result<(), &'static str> {
-        if !BAND.contains(&f) {
-            return Err("Out of range: 400-406 MHz only");
+        if band(f, self.set.tx_region()).is_none() {
+            return Err("Out of range: 400-406 or amateur");
         }
         self.radio.sonde = f;
+        self.sonde_tx.refused = None;
         Ok(())
     }
 
     /// ◀▶: the next multiple of [`STEP`] up or down, to the band's ends.
     pub(crate) fn sonde_step(&mut self, up: bool) {
         let f = self.sonde_freq();
+        // (none: the region changed under it)
+        let (lo, hi) = band(f, self.set.tx_region()).unwrap_or((*BAND.start(), *BAND.end()));
         let to = if up { f / STEP * STEP + STEP } else { (f - 1) / STEP * STEP };
-        self.radio.sonde = to.clamp(*BAND.start(), *BAND.end());
+        self.radio.sonde = to.clamp(lo, hi / STEP * STEP);
+        self.sonde_tx.refused = None;
     }
 
     /// The decoder wanted: the sonde mode running and the radio listening on its frequency.

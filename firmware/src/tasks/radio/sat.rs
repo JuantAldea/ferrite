@@ -222,6 +222,7 @@ impl Radio {
             cal_window: false,
             batt_ok: false,
             power: r.power,
+            stage_first: false,
         };
         if let Err(why) = self.key_check(&mut req, now) {
             return self.refuse(SAT_SLOT, why);

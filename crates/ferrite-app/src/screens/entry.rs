@@ -58,7 +58,7 @@ pub enum FreqSet {
     /// A range preset's start or end (0 1 4, A11; 18-1300 MHz).
     RangeStart(u8),
     RangeEnd(u8),
-    /// The sonde screen's frequency (400-406 MHz; kept until power off).
+    /// The sonde screen's frequency (400-406 MHz or the region's amateur bands from 2 m; kept until power off).
     #[cfg(feature = "sonde")]
     Sonde,
 }
@@ -133,7 +133,7 @@ impl FreqSet {
             FreqSet::Pager => "136-520 MHz",
             FreqSet::RangeStart(_) | FreqSet::RangeEnd(_) => "18-1300 MHz",
             #[cfg(feature = "sonde")]
-            FreqSet::Sonde => "400-406 MHz",
+            FreqSet::Sonde => "400-406 or amateur",
         }
     }
 

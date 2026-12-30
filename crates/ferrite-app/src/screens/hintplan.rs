@@ -28,6 +28,7 @@ const SHORT: &[(&str, &str)] = &[
     ("Message", "Msg"),
     ("On/off", "On"),
     ("Picture", "Pic"),
+    ("Position", "Pos"),
     ("Prev/next", "Page"),
     ("Region default", "Region"),
     ("Release: done", "Done"),

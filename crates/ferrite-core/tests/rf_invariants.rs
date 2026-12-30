@@ -79,6 +79,11 @@ impl Pins {
                 }
                 // TX audit F6: the audio stage only while keyed (a data key-up, the unkey).
                 Act::Stage => assert!(keyed && self.chip_tx.contains(&true), "{what}: audio stage set while not keyed"),
+                // And made ready before a data key-up: nothing on the air yet, and the speaker muted.
+                Act::StageReady => {
+                    let off = !self.pa && self.chip_tx == [false; 2] && self.tx_sel().is_none();
+                    assert!(keyed && self.muted && off, "{what}: the audio stage waited for, but not before the key-up");
+                }
                 Act::PaRamp => {
                     let tx = Sel::ALL.iter().find(|s| s.is_tx() && self.sel[**s as usize]).expect("PA ramp without a TX path");
                     assert!(self.chip_tx[tx.chip() as usize], "{what}: PA ramp before the chip transmits");
@@ -142,7 +147,7 @@ const FREQS: [Freq10; 7] = [mhz(146) + 52_000, mhz(147), mhz(223) + 50_000, mhz(
 fn random_sequences_keep_the_rules() {
     let mut rng = Rng(950);
     let cfg = Cfg { end_tone: true, cw_id: true, tail: true, timeout_s: 30, ..Cfg::default() };
-    let (mut keys, mut moves, mut ptt_moves, mut boths) = (0, 0, 0, 0u32);
+    let (mut keys, mut moves, mut ptt_moves, mut boths, mut stages) = (0, 0, 0, 0u32, 0);
     for run in 0..200 {
         let (mut path, mut seq, mut pins) = (Path::new(), TxSeq::new(), Pins { since_relay: 1_000, ..Pins::default() });
         let mut now = 0u32;
@@ -181,6 +186,7 @@ fn random_sequences_keep_the_rules() {
                         cal_window: rng.next(10) != 0,
                         batt_ok: rng.next(20) != 0,
                         power: rng.next(3) as u8,
+                        stage_first: rng.next(2) == 0,
                     };
                     let relay = path.relay();
                     if seq.key(&r, &mut path, now, &mut s).is_ok() {
@@ -208,6 +214,7 @@ fn random_sequences_keep_the_rules() {
                 }
             }
             moves += s.as_slice().iter().filter(|a| matches!(a, Act::Relay(_))).count();
+            stages += s.as_slice().iter().filter(|a| matches!(a, Act::StageReady)).count();
             // Keyed during the plan: from the start for an unkey, from the TX select for a key-up.
             pins.run(&s, keyed_before || path.keyed().is_some(), &what);
             assert_eq!(seq.keyed(), path.keyed().is_some(), "{what}: the sequencer and the path disagree");
@@ -216,7 +223,7 @@ fn random_sequences_keep_the_rules() {
             }
         }
     }
-    assert!(keys > 500 && moves > 500 && ptt_moves > 20 && boths > 100, "the sequences reach it all: {keys} key-ups, {moves} relay steps, {ptt_moves} key-ups kept the relay, {boths} holds");
+    assert!(keys > 500 && moves > 500 && ptt_moves > 20 && boths > 100 && stages > 50, "the sequences reach it all: {keys} key-ups, {moves} relay steps, {ptt_moves} key-ups kept the relay, {boths} holds, {stages} with the stage first");
 }
 
 /// The crossband repeater (XB-2, XB-6, XB-8, decision 93): the receive path hops between the two sides while
@@ -294,6 +301,7 @@ fn crossband_sequences_keep_the_rules() {
                         cal_window: true,
                         batt_ok: rng.next(30) != 0,
                         power: rng.next(2) as u8,
+                        stage_first: false,
                     };
                     match seq.key_xb(&r, &mut path, now, &mut s) {
                         Ok(()) => (keys, keyed_now) = (keys + 1, true),

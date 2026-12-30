@@ -59,6 +59,8 @@ mod scope;
 mod setup;
 #[cfg(feature = "sonde")]
 mod sonde;
+#[cfg(feature = "sonde")]
+mod sonde_tx;
 mod status;
 mod text;
 mod tones;

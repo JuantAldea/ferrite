@@ -563,6 +563,7 @@ mod tx {
                         cal_window: bad != 7,
                         batt_ok: bad != 8,
                         power: p,
+                        stage_first: p == 1,
                     };
                     let before = path.rx_now();
                     let hot_before = b.hot;

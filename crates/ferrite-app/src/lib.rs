@@ -64,6 +64,8 @@ pub mod sstv;
 pub mod acars;
 #[cfg(feature = "sonde")]
 pub mod sonde;
+#[cfg(feature = "sonde")]
+pub mod sonde_tx;
 pub mod screens;
 pub mod slotctl;
 pub mod settings;
@@ -650,6 +652,9 @@ pub struct App {
     pub(crate) sat: sat::SatUi,
     /// SSTV (chapter 27a): the screen's state and a picture coming in or going out.
     pub sstv: sstv::SstvState,
+    /// Radiosondes: a frame of ours going out, and what goes in it.
+    #[cfg(feature = "sonde")]
+    pub sonde_tx: sonde_tx::SondeTx,
     /// APRS-6.6: the newest message to you for the message card, and whether it waits for home.
     pub(crate) card: screens::msgcard::Card,
     /// The AX.25 frames a link session sends and hears (LINK-83), and whether it is doing APRS: 1 KB, the price
@@ -803,6 +808,8 @@ impl App {
             satd: None,
             sat: sat::SatUi::new(),
             sstv: sstv::SstvState::default(),
+            #[cfg(feature = "sonde")]
+            sonde_tx: Default::default(),
             card: screens::msgcard::Card::NONE,
             link_frames: frames::Frames::new(),
             fox: screens::fox::FoxState::default(),
@@ -1780,6 +1787,9 @@ impl App {
             // SAT-10.1 (Discord report, 0.9.14): likewise a satellite's pass page keys its uplink: with C the active APRS
             // slot, PTT there opened Send Message.
             let hf = screens::hf::in_hf(self) || matches!(self.screen, Screen::Sat(s) if s.on_pass());
+            // (the sonde screen's PTT sends frames on its own frequency)
+            #[cfg(feature = "sonde")]
+            let hf = hf || matches!(self.screen, Screen::Sonde(_));
             // APRS-18.1 (Discord report, 0.9.12, ferrite#554): locked, a PTT on the APRS or pager slot opens nothing:
             // compose or Pages couldn't be used or left until unlocked.
             if !hf && self.locked() && self.aprs_slot(s) {

@@ -29,6 +29,9 @@ impl ferrite_radio::Hw for Radio {
     async fn wait_ms(&mut self, ms: u32) {
         Timer::after_millis(ms as u64).await
     }
+    fn line_ready(&mut self) {
+        crate::hal::audio::line_ready();
+    }
     fn muted(&mut self, m: bool) {
         self.muted = m;
     }

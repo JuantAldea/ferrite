@@ -220,8 +220,9 @@ fn ram_is_small() {
     // The satellite the open pass page is on (SAT-21: its number, its place, the list's version, 12 bytes): 16 with padding.
     // The item of a list a page acts on (screens/held.rs: its list, row, length, hash and version, 16 bytes): 8, the rest
     // in what padding there was.
-    // Radiosondes (`sonde`): the frequency chosen and the one last sent (8).
-    let sonde = if cfg!(feature = "sonde") { 8 } else { 0 };
+    // Radiosondes (`sonde`): the frequency chosen and the one last sent (8). A frame of ours going out: its step, two times,
+    // its number and what goes in it (24, 32 with padding).
+    let sonde = if cfg!(feature = "sonde") { 8 + 32 } else { 0 };
     let most = 2664 + 680 + 240 + sonde + 160 + 8 + 8 + 8 + 88 + 48 + 8 + 48 + 16 + 8 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
     assert!(n <= most, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();

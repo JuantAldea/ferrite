@@ -674,6 +674,17 @@ impl SimCore {
             if let Some(mut f) = radio.take_sonde() {
                 app.sonde_heard(store, &mut f);
             }
+            // Radiosondes: frames of ours, as the firmware's sonde and DSP tasks send them (0.6 s each)
+            #[cfg(feature = "sonde")]
+            if app.sonde_tx.busy() {
+                use ferrite_app::sonde_tx::Do;
+                let t = now as f32 / 1000.0;
+                match app.sonde_tx_step(store, &radio.live, radio.sonde_ends.take_if(|e| t >= *e).is_some()) {
+                    Do::Nothing => {}
+                    Do::Play(_) => radio.sonde_ends = Some(t + 0.6),
+                    Do::Stop => radio.sonde_ends = Some(t),
+                }
+            }
             // The fake link (the LinkWrite event): a write session, 2 % a step, then ends; BACK cancels it (LINK-9).
             if dev.link.write_pct.is_some() && app.take_link_answer().is_some() {
                 dev.link.write_pct = None;

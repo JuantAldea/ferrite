@@ -445,7 +445,10 @@ impl App {
             if self.radio.data_keyed && self.radio.mode != m {
                 return Mode::Off;
             }
-            return if keyed && !matches!(m, Mode::Hf | Mode::Xb | Mode::Sat) { Mode::Off } else { m };
+            let stays = matches!(m, Mode::Hf | Mode::Xb | Mode::Sat);
+            #[cfg(feature = "sonde")]
+            let stays = stays || m == Mode::Sonde && self.sonde_tx.out(); // its own frames
+            return if keyed && !stays { Mode::Off } else { m };
         }
         if keyed || self.low_power() {
             return Mode::Off; // TX-24: the broadcast stops before the key-up and starts again after; PWR-24.4
@@ -646,6 +649,8 @@ impl App {
 
     /// PTT released: unkey whatever is keyed (TX-25), whichever screen is up.
     pub(crate) fn ptt_released(&mut self) {
+        #[cfg(feature = "sonde")]
+        self.sonde_ptt(false);
         if let Some(slot) = self.radio.keyed.take() {
             // LINK-20, TX-47: a remote key-up lost (keepalive, session) unkeys as a cut, the carrier dropped at once.
             self.out.push(if self.tx_cut { RadioCmd::TxCut { slot } } else { RadioCmd::Transmit { slot, on: false } });

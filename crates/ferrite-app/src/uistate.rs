@@ -423,6 +423,8 @@ fn keyed_remote_mode(app: &App, live: &LiveAll, l: &mut Line) {
             let _ = uwrite!(l, " keyed={}", letter(s) as char);
         }
         Some(crate::sat::SAT_SLOT) => l.push(b" keyed=SAT"), // LINK-19.7 (ferrite#146): the satellite uplink
+        #[cfg(feature = "sonde")]
+        Some(ferrite_core::sonde::TX_SLOT) => l.push(b" keyed=SONDE"),
         Some(_) => l.push(b" keyed=HF"),
         None => l.push(b" keyed=-"),
     }
@@ -1230,19 +1232,33 @@ fn acars_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::acars::Acars
 /// bad: frames that couldn't be read); on a sonde's page also ` serial="T1250448" place=known no=2474 age=0
 /// lat=45.4108000 lon=-75.1165000 alt=12370 climb=5.2 temp=-52.4 humidity=38 pressure=183.0` (each of the last three once
 /// it is known; place: `none` nothing yet, `known`, `nofix`, `encrypted`,
-/// `unreadable`; from lat on only with a position, its last).
+/// `unreadable`; from lat on only with a position, its last). On the Send page ` page="send" … sending=1 sent=12
+/// position=0 newer=0`, and ` refused="needs Extend TX"` while or since it can't.
 #[cfg(feature = "sonde")]
 fn sonde_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::sonde::SondeScr, d: &mut Desc) {
     let Some(l) = d.ln() else { return };
     let heard = cx.store.data().sonde();
     l.push(b"sonde");
-    kq(l, "page", if s.page { b"sonde" } else { b"list" });
+    use screens::sonde::Page;
+    kq(l, "page", match s.page {
+        Page::List => b"list",
+        Page::Sonde => b"sonde",
+        Page::Send => b"send",
+    });
     kns(l, "n sel", &[heard.map_or(0, |a| a.len()) as u32, s.cur.sel as u32]);
     let mut f = Buf::<16>::new();
     screens::lists::mhz_text(app.sonde_freq(), &mut f);
     kq(l, "freq", f.as_bytes());
     kns(l, "radio bad", &[app.sonde_decoding(cx.live) as u32, heard.map_or(0, |a| a.bad()) as u32]);
-    let Some(x) = heard.filter(|_| s.page).and_then(|a| a.get(s.cur.sel)) else { return };
+    if s.page == Page::Send {
+        let tx = &app.sonde_tx;
+        kns(l, "sending sent position newer", &[tx.busy() as u32, tx.sent as u32, tx.place as u32, tx.newer as u32]);
+        if let Some(r) = app.sonde_refusal().or(tx.refused) {
+            kq(l, "refused", app.sonde_why(r).0.as_bytes());
+        }
+        return;
+    }
+    let Some(x) = heard.filter(|_| s.page == Page::Sonde).and_then(|a| a.get(s.cur.sel)) else { return };
     kq(l, "serial", x.serial());
     kw(l, " place=", "none known nofix encrypted unreadable", x.place as usize);
     kns(l, "no age", &[x.number as u32, ferrite_core::sonde::ago(app.now / 1000, x.at_s)]);

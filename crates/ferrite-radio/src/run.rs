@@ -30,6 +30,8 @@ pub trait Hw {
     fn relay_is(&mut self) -> bool;
     /// Wait this long before the next step.
     async fn wait_ms(&mut self, ms: u32);
+    /// The audio line (the DAC into the chip's microphone input) on and silent, for the playback that follows the key-up.
+    fn line_ready(&mut self);
     /// The receiver's audio muted (the speaker is switched off by [`run`]).
     fn muted(&mut self, m: bool);
     /// Whether the SI4732 has been started since boot (BCR-20: only then does leaving it set 1/0).
@@ -120,6 +122,11 @@ pub async fn run<H: Hw>(hw: &mut H, steps: &Steps) {
             }
             Act::Wait(ms) => hw.wait_ms(ms as u32).await,
             Act::Stage => hw.pin(Pin::Amp(0), true),
+            Act::StageReady => {
+                hw.pin(Pin::Amp(0), true);
+                hw.line_ready();
+                hw.wait_ms(ferrite_core::path::STAGE_READY_MS).await;
+            }
             // XB-6, XB-8, decision 95: stock's crossband route at its PTT state 1, PA15 low with PB8 set
             // (0x080248C2-0x080248D8); PA15 high again at the receive drop, still keyed (0x0801F534).
             Act::RepeatAudio(on) => {

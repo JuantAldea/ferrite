@@ -226,6 +226,7 @@ impl Radio {
             cal_window: false,
             batt_ok: false,
             power,
+            stage_first: false,
         };
         if let Err(r) = self.key_check(&mut req, now) {
             x.rep.refused(now);

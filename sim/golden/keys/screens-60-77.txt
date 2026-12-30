@@ -841,7 +841,7 @@ RIGHT      -> = | SondeRx(40301000)
 ABC        -> =
 V/M        -> =
 STAR       -> =
-HASH       -> =
+HASH       -> Sonde TX
 0          -> Frequency entry
 1          -> Frequency entry
 2          -> Frequency entry
@@ -876,7 +876,7 @@ hold 8     -> =
 hold 9     -> =
 hold SIDE1 -> = | Monitor { slot: 0, on: true }; Monitor { slot: 0, on: false }
 hold SIDE2 -> =
-PTT        -> Home | SondeRx(0); TxPlan { tx: 14592000, region: 1, extend: false, confirmed: false }; Transmit { slot: 0, on: true }; Transmit { slot: 0, on: false }; PauseWatch(30); VoxScreen(true)
+PTT        -> Sonde TX | toast "Sonde not sent:" "needs Extend TX"
 knob +1    -> =
 knob -1    -> =
 

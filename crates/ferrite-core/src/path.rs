@@ -119,6 +119,10 @@ pub enum Act {
     /// (0x08024D80), the stage that carries DAC1's injection (TX audit F6). The receive audio decision clears it
     /// after the unkey, as stock's arbiter does.
     Stage,
+    /// The same stage on before the key-up, and with it the audio line (DAC1 through PC12, silent), then
+    /// [`STAGE_READY_MS`] for both to settle, with nothing on the air. For a signal that can't wait on the air itself
+    /// ([`crate::txseq::Req::stage_first`]).
+    StageReady,
     /// Wait this many ms before the next step.
     Wait(u8),
 }
@@ -136,6 +140,14 @@ pub const UNKEY_HOLD_MS: u16 = 400;
 /// TX-47.7 (decision 563, ferrite#72): with tail elimination off, a voice unkey holds the carrier only this long,
 /// so the other side hears no tail and we're back on receive sooner. With it on, the tail keeps stock's 400 ms.
 pub const UNKEY_HOLD_NO_TAIL_MS: u8 = 100;
+/// The audio stage (PB8) moves the carrier for some 100 ms after it is switched on. On an RT-950 Pro a radiosonde's frame was
+/// lost when it started 66 ms or less after that, and read from 88 ms on. With 150 ms before the key-up, after up to 11 s
+/// of rest, the carrier was within 0.1 kHz of where it is with the stage kept on. After longer rests that is too short for the
+/// stage: 0.1 kHz high after 46 s, 0.4 after 9 minutes (Dec 25, 2026; digimodes/urs41/PLAN.md, phase 5). The audio line has to
+/// charge after a while off, and is on for the same time (shorter wasn't tried), which is enough for it. It is off between
+/// key-ups, so the wait is always the whole of it.
+pub const STAGE_READY_MS: u32 = 150;
+
 /// SAFE-22: more relay switches than this in [`GUARD_WINDOW_MS`] is a bug.
 pub const GUARD_SWITCHES: usize = 10;
 pub const GUARD_WINDOW_MS: u32 = 60_000;
@@ -483,12 +495,13 @@ impl Path {
     /// SI4732 on the antenna reached it). Both band receive selects held (SAFE-24): both cleared here, before the TX
     /// select; the hold stays asked for and the unkey sets both again.
     pub fn key_up(&mut self, tx: Sel, now: u32, out: &mut Steps) -> Result<(), Blocked> {
-        self.key_up_gated(tx, false, now, out)
+        self.key_up_gated(tx, false, false, now, out)
     }
 
     /// [`Path::key_up`], with the microphone kept off (`mic_off`, TONE-21.1): [`Act::MicOff`] after the chip's
-    /// key and read-back, before the PA ramp, so no RF goes out with the microphone live.
-    pub fn key_up_gated(&mut self, tx: Sel, mic_off: bool, _now: u32, out: &mut Steps) -> Result<(), Blocked> {
+    /// key and read-back, before the PA ramp, so no RF goes out with the microphone live. `stage_first`:
+    /// [`Act::StageReady`] after the mute (which switches the stage off), before any path or chip is touched.
+    pub fn key_up_gated(&mut self, tx: Sel, mic_off: bool, stage_first: bool, _now: u32, out: &mut Steps) -> Result<(), Blocked> {
         if self.tx.is_some() {
             return Err(Blocked::Keyed);
         }
@@ -498,6 +511,9 @@ impl Path {
         }
         out.push(Act::PaZero);
         self.mute(true, out);
+        if stage_first {
+            out.push(Act::StageReady);
+        }
         let back = self.rx;
         self.clear_rx(out);
         self.rx = back; // what the unkey goes back to
@@ -908,6 +924,24 @@ mod tests {
         );
         assert_eq!(p.rx_now(), Rx::Bk(Sel::VhfRx));
         assert!(p.may_sleep());
+    }
+
+    /// The audio stage ready before the key-up: after the mute, which switches it off, and before the receive path is
+    /// let go; nothing else of the plan changes.
+    #[test]
+    fn the_stage_ready_before_the_key_up() {
+        for rx in [Rx::Bk(Sel::UhfRx), Rx::Bk(Sel::VhfRx), Rx::Off] {
+            let steps = |stage_first| {
+                let (mut p, _) = plan(|p, s| p.rx(rx, Cause::ActiveSlot, 0, s).unwrap());
+                let mut s = Steps::default();
+                p.key_up_gated(Sel::UhfTx, false, stage_first, 0, &mut s).unwrap();
+                s.as_slice().to_vec()
+            };
+            let (with, without) = (steps(true), steps(false));
+            assert_eq!(with[..3], [Act::PaZero, Act::Mute(true), Act::StageReady]);
+            assert_eq!([&with[..2], &with[3..]].concat(), without);
+        }
+        const { assert!(STAGE_READY_MS >= 150, "measured: with the audio line on 150 ms before the key-up 7 of 7 frames were read, switched on with the first bit 0 of 14") };
     }
 
     /// TX-37, WATCH-12 (TX audit F11): the relay never moves at key-up: a TX select on the other relay state is

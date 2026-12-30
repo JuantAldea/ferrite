@@ -230,6 +230,17 @@ impl Radio {
         }
         let s = slot as usize % 4;
         let home = slot < SLOTS as u8;
+        // Radiosondes: a frame of ours on the sonde screen's frequency, no slot's. Its own, narrower rules here too
+        #[cfg(feature = "sonde")]
+        let sonde = slot == ferrite_core::sonde::TX_SLOT;
+        #[cfg(not(feature = "sonde"))]
+        let sonde = false;
+        #[cfg(feature = "sonde")]
+        if sonde {
+            if let Err(r) = ferrite_core::sonde::may_send(data.is_some(), f, region, extend) {
+                return self.refuse(slot, r);
+            }
+        }
         let rx = if home { self.slots[s].freq } else { f };
         // TERM-33: a PTT key-up with a test armed goes out as a data key-up (REG_7D 0x34, the audio stage after the
         // PA ramp, no end tone or ID) at the slot's power, still a person's (the emergency prompt holds); the
@@ -247,7 +258,7 @@ impl Radio {
         let testing = false; // TERM-38: `txtest` is a bench build's
         // TX audit F11: the UI's refusals made again here from the Radio task's own state. HF mode: AM on chip 1
         // is receive only; the SI4732's frequencies and modes (HF-24) and HF mode already left refuse.
-        let hf = if home { None } else { Some(self.hf) };
+        let hf = if home || sonde { None } else { Some(self.hf) };
         let mut req = Req {
             tx: f,
             rx,
@@ -265,6 +276,7 @@ impl Radio {
             cal_window: false,
             batt_ok: false,
             power: data.unwrap_or(self.tx.power[s]).min(2),
+            stage_first: sonde, // its frame starts with the key-up and goes down to a few Hz
         };
         if let Err(r) = self.key_check(&mut req, now) {
             return self.refuse(slot, r);
@@ -306,7 +318,7 @@ impl Radio {
         }
         self.tuned[n as usize] = Some((slot, f)); // not the receive frequency: retuned after the unkey
         self.ldo_on(n);
-        let tone = self.tx.tone[s];
+        let tone = if sonde { 0 } else { self.tx.tone[s] };
         // The keyed slot's bandwidth (HF mode's NFM is its mode 1).
         let narrow = if slot < SLOTS as u8 { self.slots[s].narrow } else { self.hf.is_some_and(|h| h.mode == 1) };
         self.tx_take(n);
@@ -330,6 +342,11 @@ impl Radio {
         if let Some(t) = test.filter(|t| filters.is_some() && (t.bypass || t.eq != ferrite_core::txeq::Eq::Off)) {
             let dev = (t.eq != ferrite_core::txeq::Eq::Off).then(|| t.eq.deviation());
             self.tx.test_extra = Some((n, radio_chip::tx_test_extra(self.chip(n), t.bypass, t.eq.mic_steps(), dev)));
+        }
+        // Radiosondes: nothing between the samples and the air that a sonde's signal doesn't get through
+        #[cfg(feature = "sonde")]
+        if sonde {
+            self.sonde_flat(n);
         }
         // TERM-42.3: the bench's held registers over the transmit set-up too, last, so a transmit-side register can
         // be pinned for a whole key-up (the mic boost search, Nov 23, 2026); the unkey's retune writes them again.
@@ -610,10 +627,12 @@ impl Radio {
 
     /// After any unkey: the chips back to their slots on the next tick, the UI told.
     pub(super) fn unkeyed(&mut self) {
+        // made ready for a signal that never came (a key-up that failed, or stopped before its playback): off again
+        crate::hal::audio::line_off();
         // TERM-33: a test's audio off and the `flat` or `data` registers back (an APRS burst's too), on the chip
         // that was keyed.
         self.test_audio_off();
-        #[cfg(feature = "bench")]
+        #[cfg(any(feature = "bench", feature = "sonde"))]
         if let Some((n, r)) = self.tx.test_extra.take().filter(|(n, _)| self.has(*n)) {
             radio_chip::tx_test_extra_restore(self.chip(n), &r);
         }

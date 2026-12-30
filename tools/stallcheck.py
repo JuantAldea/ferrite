@@ -23,7 +23,7 @@ ALLOWED = {
     ("beep.rs", "sound_wait"): "a sound's wait: slices of pagerrx::SOUND_READ_MS, the decoders' turn after each (DEC-7.2)",
     ("beep.rs", "hold"): "the talk permit's steps, 5 ms each, played keyed (the decoders don't receive while keyed)",
     ("beep.rs", "boot_sound"): "BOOT-18: under the boot animation, before any decoder is set up",
-    ("hw.rs", "wait_ms"): "the path sequencer's steps (relays, amp), from the path plan's fixed timings",
+    ("hw.rs", "wait_ms"): "the path sequencer's steps (relays, amp), from the path plan's fixed timings; the longest, 150 ms, is the audio stage's and line's before a sonde frame's key-up",
     ("shadow.rs", "delay_us"): "the three-wire bus's own bit timing, microseconds",
     ("tune.rs", "tune_chip"): "PWR-21's settle after waking a chip, a few ms (Settle::wake_ms)",
     ("tx.rs", "tail_elim"): "keyed: the tail tone at the unkey (the decoders don't receive while keyed)",

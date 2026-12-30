@@ -496,6 +496,38 @@ fn sondes() {
     assert!(r.take_cmds().contains(&RadioCmd::SondeRx(0)), "the radio let go");
 }
 
+/// Sending from the sonde screen: # opens its page, which says what is missing (Extend TX on 403.000) until it is there;
+/// PTT held sends a frame a second, the radio keyed only for each, and back to listening between and after.
+#[cfg(feature = "sonde")]
+#[test]
+fn sonde_sending() {
+    use ferrite_core::sonde::TX_SLOT;
+    let mut r = Radio::new();
+    r.menu("0 4 9").wait(500);
+    r.press(Key::Hash).wait(300);
+    r.expect_screen("Sonde TX").expect_text("403.000").expect_text("needs Extend TX").expect_text("Position not sent");
+    r.take_cmds();
+    r.down(Key::PTT).wait(1_500).up(Key::PTT).wait(500);
+    assert!(!r.take_cmds().iter().any(|c| matches!(c, RadioCmd::TransmitData { .. } | RadioCmd::Transmit { .. })), "nothing keyed");
+
+    for d in [4, 3, 2, 5] {
+        r.press(Key::Digit(d));
+    }
+    r.press(Key::Menu).wait(4_000);
+    r.expect_screen("Sonde TX").expect_text("432.500").expect_text("hold PTT to send");
+    r.take_cmds();
+    r.down(Key::PTT).wait(300);
+    r.expect_text("Sending no. 1").expect_text("1 since power-on");
+    r.wait(3_000).up(Key::PTT).wait(1_500);
+    let c = r.take_cmds();
+    let keys: Vec<bool> = c.iter().filter_map(|c| if let RadioCmd::TransmitData { slot: TX_SLOT, on, .. } = c { Some(*on) } else { None }).collect();
+    assert_eq!(keys, [true, false].repeat(4), "keyed and unkeyed for each of four frames");
+    assert!(!c.iter().any(|c| matches!(c, RadioCmd::SondeRx(_) | RadioCmd::Transmit { on: true, .. })), "the sonde mode stays on, and no voice: {c:?}");
+    r.expect_screen("Sonde TX").expect_text("4 since power-on");
+    r.press(Key::Exit).wait(300);
+    r.expect_screen("Sondes").expect_text("432.500").expect_text("receiving");
+}
+
 /// Fox hunt (MENU 0 4 7): the level in dBm with the screen's keys in the hints; ▲ lengthens the history; the screen
 /// holds the display lit past its time and stays put (nothing moves on its own); BACK leaves.
 #[test]

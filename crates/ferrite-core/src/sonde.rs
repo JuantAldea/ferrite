@@ -2,16 +2,22 @@
 //!
 //! The DSP task's receiver gives raw frames ([`crate::decoders::Found::Sonde`]); correcting one takes a millisecond or
 //! two, so the UI task does it, in [`Log::frame`].
+//!
+//! And frames of our own: where they may be sent ([`tx_check`]) and what one says ([`Send`]).
 
 use crate::freq::{mhz, Freq10};
-use urs41::{rs, Calib, Frame, Lla, Meas, Motion};
+use crate::txplan::{self, Refusal, Region};
+pub use urs41::Modulator;
+use urs41::{dummy, rs, Calib, Frame, GpsTime, Lla, Meas, Motion, Position, Telemetry, TxConfig, STANDARD};
 
 /// Where sondes send. (Theirs is 400.15 to 406 MHz.)
-pub const BAND: core::ops::RangeInclusive<Freq10> = mhz(400)..=mhz(406);
+pub static BAND: core::ops::RangeInclusive<Freq10> = mhz(400)..=mhz(406);
 /// Between two frequencies a sonde can be set to, as far as ◀▶ step: 10 kHz.
 pub const STEP: Freq10 = 1_000;
 /// Where the screen starts with nothing better: the middle of the band.
 pub const DEFAULT: Freq10 = mhz(403);
+/// The radio's transmit slot for the screen's own frequency (0 to 2 are A to C, 3 HF mode's, 4 the satellites').
+pub const TX_SLOT: u8 = 5;
 /// The longest frame, bytes.
 pub const FRAME_MAX: usize = urs41::EXTENDED;
 /// Sondes kept.
@@ -20,6 +26,104 @@ pub const KEEP: usize = 6;
 pub const SECONDS: u32 = u32::MAX / 1000 + 1;
 /// Heights a sonde can be at, metres. Outside them its GPS is wrong.
 const HEIGHTS: core::ops::RangeInclusive<i32> = -1_000..=60_000;
+
+/// The region's amateur band `f` is in, from 2 m up.
+fn amateur(f: Freq10, region: Region) -> Option<&'static txplan::TxBand> {
+    txplan::bands(region).iter().find(|b| (b.lo..b.hi).contains(&f))
+}
+
+/// The frequencies the screen can be on around `f`, both ends included: the sondes' band, or an amateur band, where
+/// people send with converted sondes. None anywhere else.
+pub fn band(f: Freq10, region: Region) -> Option<(Freq10, Freq10)> {
+    if BAND.contains(&f) {
+        return Some((*BAND.start(), *BAND.end()));
+    }
+    amateur(f, region).map(|b| (b.lo, b.hi - 1))
+}
+
+/// Whether a sonde frame may be sent on `f`: in the region's amateur bands from 2 m up; with Extend TX in the sondes'
+/// band too, and nowhere else. Never on a distress frequency, whatever the settings: no second PTT opens those here.
+pub fn tx_check(f: Freq10, region: Region, extend: bool) -> Result<(), Refusal> {
+    if txplan::emergency(f) {
+        Err(Refusal::Emergency)
+    } else if amateur(f, region).is_some() || extend && BAND.contains(&f) {
+        Ok(())
+    } else {
+        Err(Refusal::OutOfBand)
+    }
+}
+
+/// Whether the Radio task may key up for the sonde screen: with `data`, a frame, and never for voice; and where
+/// [`tx_check`] allows it, asked again there whatever the screen has checked.
+pub fn may_send(data: bool, f: Freq10, region: Region, extend: bool) -> Result<(), Refusal> {
+    if !data {
+        return Err(Refusal::Locked);
+    }
+    tx_check(f, region, extend)
+}
+
+/// A frame of our own to send. The sensors and the battery are made up ([`urs41::dummy`]); the satellites are zeros, and
+/// so is the place unless the user switched it on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Send {
+    /// From [`urs41::serial_from_callsign`].
+    pub serial: [u8; 8],
+    pub number: u16,
+    /// UTC, seconds since 1970, when the radio knows the time.
+    pub utc: Option<u32>,
+    /// Where we are, how we move, and the satellites that say so.
+    pub place: Option<(Lla, Motion, u8)>,
+    /// Said in the newest sondes' blocks ([`Telemetry::write_newer`]): to try receivers with.
+    pub newer: bool,
+}
+
+impl Send {
+    /// The modulator's settings for the radio's DAC, for a chip whose transmit filters are bypassed
+    /// (`ferrite_radio::chip::tx_test_extra`; the `data` set-up is only flat from 250 Hz up, and a sonde's signal goes
+    /// down to a few Hz). That way to the air turns the signal over, falls from 168 Hz up and passes nothing below
+    /// 35 Hz ([`crate::txeq`]'s channel, measured on the bench).
+    ///
+    /// The level is 2.4 kHz of deviation: a 1 kHz tone of 4000 gave 1385 Hz there, and the fall from 168 Hz costs that
+    /// tone a factor of 6.04.
+    ///
+    /// 100 ms of plain carrier first, for the receiver: some take 70 to 110 ms to get going, and the preamble is only 67.
+    /// Without it a sonde receiver read 22 of 22 frames and a UV-K5 found 7; with 50 ms or more 48 of 48 and 47. 100 ms is
+    /// the least that let the UV-K5 start at once each time. After a long rest it also hides that the carrier starts louder.
+    ///
+    /// It isn't there for the audio stage and line, whose switching on moves the carrier: those are on 150 ms before the
+    /// key-up ([`crate::txseq::Req::stage_first`]). All of it takes 1.007 s a frame on an RT-950 Pro, so there is no room
+    /// for more at one a second. Measured in digimodes/urs41/PLAN.md, phase 5.
+    pub const TX: TxConfig = TxConfig {
+        rate_hz: crate::audio::DAC_HZ,
+        lead_ms: 100,
+        preamble_bits: urs41::PREAMBLE_BITS,
+        amp: 1148,
+        invert: true,
+        undo_low_pass_hz: 168,
+        undo_high_pass_hz: 35,
+    };
+
+    /// The whole frame as it goes on the air, whitened.
+    #[inline(never)]
+    pub fn air(&self) -> [u8; STANDARD] {
+        /// GPS is ahead of UTC by this many seconds (since 2017).
+        const LEAP: u32 = 18;
+        let t = Telemetry {
+            status: dummy::status(self.serial, self.number),
+            meas: dummy::MEAS,
+            time: self.utc.map_or(GpsTime::default(), |u| GpsTime::from_unix(u, LEAP)),
+            position: self.place.map_or(Position::default(), |(at, moving, n)| Position::from_lla(at, moving, n)),
+        };
+        let mut f = [0; STANDARD];
+        if self.newer {
+            t.write_newer(&mut f);
+        } else {
+            t.write(&mut f);
+        }
+        urs41::whiten(&mut f);
+        f
+    }
+}
 
 /// How long before `now_s` it was `at_s`, seconds.
 pub fn ago(now_s: u32, at_s: u32) -> u32 {
@@ -260,7 +364,7 @@ impl Log {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use urs41::{Lla, Motion, Position, Status, Telemetry, STANDARD};
+    use urs41::Status;
 
     const HERE: Lla = Lla { lat_e7: 492_827_300, lon_e7: -1_231_207_400, alt_m: 12_340 };
 
@@ -281,6 +385,150 @@ mod tests {
 
     fn hear(log: &mut Log, t: &Telemetry, now_s: u32) -> bool {
         log.frame(&mut sent(t), DEFAULT, now_s)
+    }
+
+    /// A frame's samples start with 100 ms of nothing, plain carrier on the air, for receivers that take a while to get
+    /// going; then comes the preamble. (The stage and the line are ready before all that: `the_stage_ready_on_the_pins` in
+    /// ferrite-radio.) The wait for those, the frame and the unkey leave 50 ms of a second for the key-up and our turns.
+    #[test]
+    fn a_frame_after_100_ms_of_carrier() {
+        let air = Send::default().air();
+        let first = Modulator::new(&air, Send::TX).position(|x| x != 0).unwrap() as u32;
+        let lead = crate::audio::DAC_HZ / 10;
+        assert!((lead..lead + 10).contains(&first), "{first}");
+        let ms = Modulator::new(&air, Send::TX).count() as u32 / (crate::audio::DAC_HZ / 1000);
+        assert!(crate::path::STAGE_READY_MS + ms + crate::path::UNKEY_WAIT_MS as u32 <= 951, "{ms} ms");
+    }
+
+    /// Where a frame may go, in every region: its amateur bands from 144 MHz up; with Extend TX 400 to 406 MHz as well,
+    /// and nothing else that Extend TX opens for voice.
+    #[test]
+    fn sonde_tx_bands() {
+        use Refusal::OutOfBand;
+        for r in Region::ALL {
+            for extend in [false, true] {
+                let can = |f| tx_check(f, r, extend);
+                assert_eq!(can(mhz(432) + 50_000), Ok(()), "{r:?}");
+                assert_eq!(can(mhz(144) + 50_000), Ok(()), "{r:?}");
+                let wide = matches!(r, Region::Us | Region::Australia);
+                assert_eq!(can(mhz(420) + 50_000).is_ok(), wide, "{r:?}: 70 cm starts at 420 there, or not");
+                for f in [mhz(400), mhz(403) + 50_000, mhz(405) + 97_000] {
+                    assert_eq!(can(f), if extend { Ok(()) } else { Err(OutOfBand) }, "{r:?} {f}");
+                }
+                let shut = [mhz(400) - 1, mhz(410), mhz(162) + 55_000, mhz(28) + 40_000, mhz(50) + 10_000, mhz(462) + 56_250, 0, u32::MAX];
+                for f in shut {
+                    assert_eq!(can(f), Err(OutOfBand), "{r:?} {f}");
+                }
+                // the distress frequencies: to the last 10 Hz of each edge, and nothing opens them
+                for f in [mhz(405) + 97_500, mhz(406), mhz(406) + 2_500, mhz(406) + 12_500, mhz(243), mhz(121) + 50_000] {
+                    assert_eq!(can(f), Err(Refusal::Emergency), "{r:?} {f}");
+                }
+                assert_ne!(can(mhz(405) + 97_499), Err(Refusal::Emergency));
+            }
+        }
+    }
+
+    /// The Radio task's question: never for voice, wherever it is; for a frame, where [`tx_check`] says.
+    #[test]
+    fn sonde_tx_is_never_voice() {
+        for r in Region::ALL {
+            for f in (mhz(100)..mhz(530)).step_by(12_500) {
+                for extend in [false, true] {
+                    assert_eq!(may_send(false, f, r, extend), Err(Refusal::Locked), "{r:?} {f}");
+                    assert_eq!(may_send(true, f, r, extend), tx_check(f, r, extend), "{r:?} {f}");
+                }
+            }
+        }
+    }
+
+    /// Wherever a frame may be sent the voice rules let the radio key as well, so the Radio task's own check never
+    /// says otherwise; and the screen can be tuned there.
+    #[test]
+    fn sonde_tx_within_the_voice_rules() {
+        for r in Region::ALL {
+            for f in (mhz(100)..mhz(530)).step_by(1_250) {
+                for extend in [false, true] {
+                    if tx_check(f, r, extend).is_ok() {
+                        assert_eq!(txplan::check(f, r, extend), Ok(()), "{r:?} {f}");
+                        let (lo, hi) = band(f, r).unwrap();
+                        assert!((lo..=hi).contains(&f) && band(lo, r).is_some() && band(hi, r).is_some());
+                    }
+                }
+            }
+        }
+        assert_eq!(band(mhz(403), Region::Uk), Some((mhz(400), mhz(406))));
+        assert_eq!(band(mhz(28), Region::Us), None);
+    }
+
+    /// A frame of ours, through the radio's modulator and a receiver, is a sonde with our name; its place only when
+    /// it was given one.
+    #[test]
+    fn a_frame_of_ours() {
+        let here = (HERE, Motion { speed_cm_s: 500, course: 90, climb_cm_s: 0 }, 7);
+        let without = Send { serial: *b"VE7GPL  ", number: 9, utc: Some(1_629_157_231), place: None, newer: false };
+        let with = Send { place: Some(here), ..without };
+        for s in [without, with, Send { newer: true, ..without }, Send { newer: true, ..with }] {
+            let mut air = s.air();
+            urs41::whiten(&mut air);
+            let f = Frame::new(&air).unwrap();
+            assert_eq!(f.status().unwrap().serial(), Some("VE7GPL"));
+            use urs41::frame::id::{GNSS_POSITION, GPS_POSITION};
+            let bytes = if s.newer {
+                let d = f.date().unwrap();
+                assert_eq!((d.year, d.month, d.day, d.hour, d.minute, d.second), (2021, 8, 16, 23, 40, 49), "GPS time");
+                &f.block(GNSS_POSITION).unwrap()[..18]
+            } else {
+                assert_eq!(f.gps_time().unwrap().unix(18), 1_629_157_231);
+                f.block(GPS_POSITION).unwrap()
+            };
+            assert_eq!(bytes.iter().all(|&b| b == 0), s.place.is_none(), "{bytes:?}");
+
+            let mut log = Log::new();
+            assert!(log.frame(&mut air, mhz(432), 1));
+            let x = log.list()[0];
+            assert_eq!((x.serial(), x.number, x.placed()), (&b"VE7GPL"[..], 9, s.place.is_some()));
+            assert_eq!(x.place, if s.place.is_some() { Place::Known } else { Place::NoFix });
+            assert!(s.place.is_none() || x.alt_m.abs_diff(HERE.alt_m) <= 3 && x.speed.abs_diff(500) <= 2, "{x:?}");
+            assert!(x.temperature().is_none() && x.humidity().is_none() && x.pressure().is_none() && log.model(&x).is_none());
+            // the made-up sensors: read once the calibration they need has come, a piece a frame
+            for number in 10..61 {
+                let mut air = Send { number, ..s }.air();
+                urs41::whiten(&mut air);
+                assert!(log.frame(&mut air, mhz(432), number as u32));
+            }
+            let x = log.list()[0];
+            assert_eq!((log.list().len(), x.temperature(), log.model(&x)), (1, Some(210), Some("RS41-SGP")));
+            // (the newer blocks have no pressure; without it only a height says how thin the air is)
+            assert_eq!(x.pressure(), (!s.newer).then_some(10_000));
+            assert_eq!(x.humidity(), (!s.newer || s.place.is_some()).then_some(45));
+        }
+
+        // as the DAC plays it and the transmitter's way to the air leaves it (168 Hz low-pass, 35 Hz high-pass, turned
+        // over; Hz of deviation): the sonde's own 2.4 kHz, the right way up, and gone in time for the next second's
+        let air = without.air();
+        let sound: std::vec::Vec<i16> = Modulator::new(&air, Send::TX).collect();
+        assert!(sound.len() < crate::audio::DAC_HZ as usize * 17 / 20, "{} samples", sound.len());
+        assert!(sound.iter().all(|x| x.unsigned_abs() < 24_000), "room left in the DAC");
+        let share = |hz: f32| 1.0 - (-core::f32::consts::TAU * hz / crate::audio::DAC_HZ as f32).exp();
+        let (mut y, mut dc) = (0.0, 0.0);
+        let sound: std::vec::Vec<i16> = sound
+            .iter()
+            .map(|&x| {
+                y += (x as f32 - y) * share(168.0);
+                dc += (y - dc) * share(35.0);
+                (-(y - dc) * 1385.0 / 4000.0 * 6.036) as i16
+            })
+            .collect();
+        let most = sound.iter().map(|x| x.unsigned_abs()).max().unwrap();
+        assert!((2_250..2_900).contains(&most), "{most} Hz");
+        let mut rx = std::boxed::Box::new(urs41::Receiver::new(crate::audio::DAC_HZ));
+        let mut heard = std::vec::Vec::new();
+        for part in [&sound[..], &[0; 2_000]] {
+            rx.feed(part, |raw| heard.push((raw.bytes.to_vec(), raw.inverted)));
+        }
+        let mut clear = air;
+        urs41::whiten(&mut clear);
+        assert_eq!(heard, [(clear.to_vec(), false)]);
     }
 
     /// Another sonde heard in between costs the calibration: the readings made with it go too, until enough of it is here

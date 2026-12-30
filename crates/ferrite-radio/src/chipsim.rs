@@ -723,6 +723,7 @@ impl Sim {
             cal_window: true,
             batt_ok: true,
             power: 2,
+            stage_first: false,
         }
     }
 
@@ -1423,6 +1424,9 @@ impl Hw for SimHw<'_> {
     }
     async fn wait_ms(&mut self, ms: u32) {
         log(|| format!("wait {ms}"));
+    }
+    fn line_ready(&mut self) {
+        log(|| "audio line ready".into());
     }
     fn muted(&mut self, m: bool) {
         *self.muted = m;

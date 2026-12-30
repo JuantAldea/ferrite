@@ -1886,6 +1886,10 @@ fn every_way_out_of_a_mode_stops_it() {
         Layout,
     }
     for m in SCREEN_MODES {
+        // PTT is the mode's own
+        let stays = matches!(m, Mode::Hf | Mode::Xb);
+        #[cfg(feature = "sonde")]
+        let stays = stays || m == Mode::Sonde;
         let outs: &[Out] = if m == Mode::Strip { &[Out::Ptt, Out::Layout] } else { &[Out::Back, Out::HoldBack, Out::Timeout, Out::Ptt] };
         for &out in outs {
             let mut t = ready();
@@ -1899,8 +1903,9 @@ fn every_way_out_of_a_mode_stops_it() {
                 Out::Ptt => {
                     ptt(&mut t, true);
                     // keyed on another screen (Transmit): the mode stopped before the key-up, not after; HF mode
-                    // transmits (or refuses) in place (HF-23, HF-24), the repeater is held (XB-14)
-                    if t.app.screen() != shown && !matches!(m, Mode::Hf | Mode::Xb) {
+                    // transmits (or refuses) in place (HF-23, HF-24), the repeater is held (XB-14), and the sonde
+                    // screen sends its own frames (or says why not)
+                    if t.app.screen() != shown && !stays {
                         assert_eq!(t.app.radio.mode, Mode::Off, "{m:?}: PTT left its screen and the mode ran on");
                     }
                     ptt(&mut t, false);
@@ -1913,8 +1918,8 @@ fn every_way_out_of_a_mode_stops_it() {
             }
             let cmds = t.cmds();
             let sent = cmds.iter().filter(|c| stops(m, c)).count();
-            if let (Mode::Hf | Mode::Xb, Out::Ptt) = (m, out) {
-                // HF mode transmits in place (HF-23); the repeater is held and carries on after (XB-14)
+            if let (true, Out::Ptt) = (stays, out) {
+                // HF mode transmits in place (HF-23); the repeater is held and carries on after (XB-14); sondes
                 assert_eq!((sent, t.app.radio.mode), (0, m), "{m:?}, PTT: the mode stays");
             } else if let (Mode::Strip, Out::Ptt) = (m, out) {
                 // home's strip stops for the transmission and sweeps again once home is back

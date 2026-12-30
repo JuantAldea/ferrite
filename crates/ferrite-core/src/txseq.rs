@@ -57,6 +57,10 @@ pub struct Req {
     pub batt_ok: bool,
     /// The power level: 0 Low, 1 Mid, 2 High; it sets how fast the duty bucket fills (TX-38).
     pub power: u8,
+    /// Data only: the audio stage and line on and ready before the key-up ([`Act::StageReady`]), not switched on after it.
+    /// For a signal that has to be right from the start and goes down to a few Hz (a radiosonde's frame); it costs
+    /// [`crate::path::STAGE_READY_MS`] before the key-up. APRS and SSTV don't ask for it: they start with flags or a leader.
+    pub stage_first: bool,
 }
 
 /// The sequencer's settings, from the slot and the Transmit group.
@@ -221,7 +225,8 @@ impl TxSeq {
     pub fn key_gated(&mut self, r: &Req, mic_off: bool, path: &mut Path, now: u32, out: &mut Steps) -> Result<(), Refusal> {
         let mic_off = mic_off && r.person && r.kind == Kind::Voice;
         self.check(r, path, now)?;
-        let k = path.key_up_gated(Sel::tx(r.tx), mic_off, now, out);
+        let stage_first = r.stage_first && r.kind == Kind::Data;
+        let k = path.key_up_gated(Sel::tx(r.tx), mic_off, stage_first, now, out);
         self.begun(r, k, now)?;
         // TX audit F6: a data burst (APRS, KISS: AFSK from DAC1) with the audio stage on, as stock sets PB8 before
         // its AFSK (0x080091BC); it stays on to the unkey.
@@ -406,6 +411,7 @@ mod tests {
             cal_window: true,
             batt_ok: true,
             power: 2,
+            stage_first: false,
         }
     }
 
@@ -516,6 +522,7 @@ mod tests {
         let mut s = Steps::default();
         t.key(&Req { kind: Kind::Data, ..r }, &mut p, 700_000, &mut s).unwrap();
         assert_eq!(s.as_slice().last(), Some(&Act::Stage), "after the PA ramp");
+        assert!(!s.as_slice().contains(&Act::StageReady), "before the key-up only when asked for");
         let mut s = Steps::default();
         t.release(&cfg, &mut p, 700_500, &mut s);
         assert_eq!(s.as_slice()[..2], [Act::Stage, Act::PaZero], "no tail or hold after a data frame (TX-47.6)");
@@ -523,6 +530,19 @@ mod tests {
         let mut s = Steps::default();
         t.release(&cfg, &mut p, 701_000, &mut s);
         assert!(s.is_empty());
+    }
+
+    /// The audio stage before the key-up: for data that asks, and never for voice (the stage silences the radio's own mic).
+    #[test]
+    fn stage_first_is_for_data() {
+        for kind in [Kind::Data, Kind::Voice] {
+            let (mut t, mut p, mut s) = (TxSeq::new(), rx_on(mhz(446)), Steps::default());
+            t.key(&Req { kind, stage_first: true, ..req(mhz(446)) }, &mut p, 0, &mut s).unwrap();
+            let at = |a| s.as_slice().iter().position(|x| *x == a);
+            assert_eq!(at(Act::StageReady).is_some(), kind == Kind::Data, "{s:?}");
+            assert!(at(Act::StageReady).is_none_or(|i| i < at(Act::ChipTx(1)).unwrap()), "{s:?}");
+            assert_eq!(s.as_slice().last() == Some(&Act::Stage), kind == Kind::Data);
+        }
     }
 
     /// TX-47.1, TX-47.4, TX-47.7 (TX audit F5; decision 563): with tail elimination off a voice unkey holds the

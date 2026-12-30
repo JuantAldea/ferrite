@@ -614,8 +614,9 @@ struct Tx {
     #[cfg(feature = "bench")]
     test: Option<ferrite_core::txtest::Arm>,
     test_regs: Option<(u8, radio_chip::TestRegs)>,
-    /// TERM-33.15, TERM-33.16: what `bypass` and an equaliser changed on the keyed chip (and what was there).
-    #[cfg(feature = "bench")]
+    /// TERM-33.15, TERM-33.16: what `bypass` and an equaliser changed on the keyed chip (and what was there). A
+    /// radiosonde frame of ours goes out with `bypass`.
+    #[cfg(any(feature = "bench", feature = "sonde"))]
     test_extra: Option<(u8, radio_chip::ExtraRegs)>,
     #[cfg(feature = "bench")]
     test_playing: bool,
@@ -1165,7 +1166,7 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
                 #[cfg(feature = "bench")]
                 test: None,
                 test_regs: None,
-                #[cfg(feature = "bench")]
+                #[cfg(any(feature = "bench", feature = "sonde"))]
                 test_extra: None,
                 #[cfg(feature = "bench")]
                 test_playing: false,

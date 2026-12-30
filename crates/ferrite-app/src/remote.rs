@@ -164,6 +164,12 @@ impl App {
             self.show_toast(b"No remote TX", b"HF mode", false);
             return Err("HF mode: PTT on the radio");
         }
+        // (likewise the sonde screen: its PTT sends frames on its own frequency)
+        #[cfg(feature = "sonde")]
+        if matches!(self.screen, Screen::Sonde(_)) {
+            self.show_toast(b"No remote TX", b"sondes", false);
+            return Err("sondes: PTT on the radio");
+        }
         // APRS-18: a PTT there sends or opens a message; remote PTT is voice only.
         if matches!(self.screen, Screen::Compose(_)) || self.aprs_slot(s) {
             return Err(if self.pager_on() { "Pager: no voice there" } else { "APRS: no voice there" });

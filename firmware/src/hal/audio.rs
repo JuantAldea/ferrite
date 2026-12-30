@@ -10,7 +10,7 @@
 //! - **Playback:** DAC1 (PA4, output buffer off as stock), triggered by TMR6's update at
 //!   [`ferrite_core::audio::DAC_HZ`], DMA2 channel 3 from [`DAC_BUF`]; each half played signals [`DAC_HALF`] for
 //!   the DSP task to refill. PC12 high routes DAC1 into the BK4829's microphone input while it plays, low after
-//!   (stock: set at 0x080064EA, cleared at 0x08006578).
+//!   (stock: set at 0x080064EA, cleared at 0x08006578); high already before a sonde frame's key-up ([`line_ready`]).
 //!
 //! The software reads (battery PA1, mic level PA0, the sensors: [`super::adc::read`]) go through ADC1's preempted
 //! group, so they run between captures without stopping them. All of it is bench-confirm: nothing here has run
@@ -191,9 +191,48 @@ pub(super) fn dma2_use(user: u8, on: bool) {
     });
 }
 
+/// Who has DAC1 and the audio line (PC12): nobody, [`line_ready`], or a playback, which only its own [`play_stop`] ends.
+static LINE: AtomicU8 = AtomicU8::new(LINE_OFF);
+const LINE_OFF: u8 = 0;
+const LINE_READY: u8 = 1;
+const LINE_PLAYING: u8 = 2;
+
+/// The audio line on before a key-up: DAC1 at mid-scale and PC12 high, as in silence. Something behind PC12 (most likely
+/// a series capacitor) has to charge after a while off, and a frame whose first bit came with that jolt was lost (0 of
+/// 14; with the line on 150 ms before the key-up 7 of 7: Dec 24, 2026, digimodes/urs41/PLAN.md, phase 5). [`play_start`]
+/// takes it over; [`line_off`] ends it when no playback comes. It does nothing while the line is on.
+pub fn line_ready() {
+    critical_section::with(|_| {
+        if LINE.load(Relaxed) != LINE_OFF {
+            return;
+        }
+        LINE.store(LINE_READY, Relaxed);
+        pin(GPIOA, 4).config(Mode::Analog);
+        super::modify_shared(CRM_APB1EN, 0, CRM_APB1_DAC);
+        super::modify_shared(CRM_APB1RST, CRM_APB1_DAC, 0);
+        // DAC1 untriggered, so it takes the value at once; channel 2 (the PA drive, `hal::pa`) left exactly as it is.
+        super::modify_shared(DAC_CTRL, !DAC_CTRL_CH2_MASK, DAC_CTRL_EN1 | DAC_CTRL_D1OBDIS);
+        wr(DAC_DHR12R1, 2048);
+        MIC_INJECT.output(true, Mode::OutPp);
+    })
+}
+
+/// The line made ready and no playback took it over: PC12 low (high, it keeps the microphone off the line), then DAC1 off.
+#[cfg(feature = "tx")]
+pub fn line_off() {
+    critical_section::with(|_| {
+        if LINE.load(Relaxed) == LINE_READY {
+            MIC_INJECT.write(false);
+            super::modify_shared(DAC_CTRL, DAC_CTRL_EN1, 0);
+            LINE.store(LINE_OFF, Relaxed);
+        }
+    })
+}
+
 /// Playback on: PA4 analog, DAC1 on TMR6's update at the DAC rate, DMA2 channel 3 circular from [`DAC_BUF`]
 /// (the caller has filled both halves), PC12 high.
 pub fn play_start() {
+    LINE.store(LINE_PLAYING, Relaxed); // before anything is touched: `line_off` leaves it alone from here
     pin(GPIOA, 4).config(Mode::Analog);
     dma2_use(DMA2_PLAY, true);
     super::modify_shared(CRM_APB1EN, 0, CRM_APB1_TMR6 | CRM_APB1_DAC);
@@ -230,6 +269,7 @@ pub fn play_stop() {
     super::modify_shared(DAC_CTRL, DAC_CTRL_D1DMAEN | DAC_CTRL_TEN1 | DAC_CTRL_EN1, 0);
     dma2_use(DMA2_PLAY, false);
     super::modify_shared(CRM_APB1EN, CRM_APB1_TMR6, 0);
+    LINE.store(LINE_OFF, Relaxed);
 }
 
 /// DMA2 channel 3: a playback half has gone out and may be refilled.

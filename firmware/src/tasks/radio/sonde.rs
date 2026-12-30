@@ -38,6 +38,14 @@ impl Radio {
         }
     }
 
+    /// A frame of ours about to go out on chip `n`: the `data` set-up is only flat from 250 Hz up and a sonde's signal needs
+    /// a few Hz, so every AF filter is bypassed and the soft limiter off; the rest of the way to the air is undone in the
+    /// samples (`sonde::Send::TX`). [`Radio::unkeyed`] puts them back.
+    #[cfg(feature = "tx")]
+    pub(super) fn sonde_flat(&mut self, n: u8) {
+        self.tx.test_extra = Some((n, radio_chip::tx_test_extra(self.chip(n), true, 0, None)));
+    }
+
     /// The chip for `f` on it, the other asleep; the receive path to it.
     async fn sonde_tune(&mut self, f: Freq10) {
         let n = Sel::rx(f).chip();

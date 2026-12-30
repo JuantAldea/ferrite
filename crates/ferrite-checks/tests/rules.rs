@@ -234,7 +234,7 @@ fn dictionary_is_small() {
 /// TONE-12, SND-11: tones that go on air come from the BK4829's generator; only local beeps use DAC1, as stock's
 /// key beeps do (decision 100). The DAC tone (`hal::tone`) is used by the board's reset, the bring-up build and
 /// the Radio task's `beep`, `dac_notes` (the chime, TONE-8.1's end tone) and `boot_sound` only; the tone code (`ferrite_core::tonegen`) never touches the DAC,
-/// and the Radio task never uses the audio DAC's DMA path (`audio::`). BOOT-18.2 (decision 321): the boot sound is a
+/// and the Radio task never uses the audio DAC's DMA path (`audio::`; it switches the line on, silent, before a sonde frame's key-up). BOOT-18.2 (decision 321): the boot sound is a
 /// local sound like the key beeps, played once at power-on before anything can key, so it joins them; it is the Radio
 /// task's (not the UI's boot path's) because that task owns the speaker amp, which its tick switches every pass.
 /// TONE-21: the talk permit (`permit_play`) is a local sound too: DAC1 to the speaker with PC12 low, keyed with the
@@ -247,7 +247,9 @@ fn tones_never_use_the_dac() {
     assert!(!tonegen.contains("hal::tone") && !tonegen.contains("audio::"), "tonegen must not use the DAC");
     let radio: String = rs_files(RADIO).iter().map(|p| code(p)).collect();
     assert!(!radio.is_empty(), "the Radio task's sources");
-    assert!(!radio.contains("audio::"), "the Radio task must not use the audio DAC path");
+    // (but for the line made ready before a data key-up and off again after it, both silent: `Act::StageReady`)
+    let rest = ["line_ready()", "line_off()"].iter().fold(radio.clone(), |r, f| r.replace(&format!("hal::audio::{f}"), ""));
+    assert!(!rest.contains("audio::"), "the Radio task must not use the audio DAC path");
     let uses: Vec<_> = radio.match_indices("hal::tone::").map(|(i, _)| i).collect();
     let span = |name: &str| {
         let at = radio.find(name).expect(name);
@@ -553,4 +555,31 @@ fn exclusive_modes_unread_the_slots() {
         let first = src[at + 1..].lines().nth(1).unwrap().trim();
         assert!(first.starts_with("self.unread(0)") || first.starts_with("self.unread_slots(0)"), "{m} reads no slot, its branch starts: {first}");
     }
+}
+
+/// A sonde frame's key-up asks for the audio stage and the audio line first (`ferrite_core::path::Act::StageReady`): without,
+/// nearly every frame is lost (digimodes/urs41/PLAN.md, phase 5). A line made ready goes off again at every unkey that no playback
+/// came before: PC12 left high would keep the microphone off the next voice key-up. Neither has a test on the PC otherwise.
+#[test]
+fn the_audio_line_is_ready_and_off_again() {
+    let radio = "firmware/src/tasks/radio";
+    let tx = code(&root().join(radio).join("tx.rs"));
+    assert!(tx.contains("let sonde = slot == ferrite_core::sonde::TX_SLOT;") && tx.contains("stage_first: sonde,"));
+    only(files_using("firmware/src", "line_ready("), &["firmware/src/hal/audio.rs", "firmware/src/tasks/radio/hw.rs"], "the audio line made ready");
+    only(files_using("firmware/src", "line_off("), &["firmware/src/hal/audio.rs", "firmware/src/tasks/radio/tx.rs"], "the audio line off again");
+    let unkeyed = &tx[tx.find("fn unkeyed(&mut self) {").unwrap()..];
+    assert!(unkeyed[..unkeyed.find("\n    }\n").unwrap()].contains("audio::line_off();"), "every unkey switches it off");
+    assert_eq!(tx.matches("line_off(").count(), 1, "and nothing else does: after the key-up its playback comes");
+    let hw = code(&root().join(radio).join("hw.rs"));
+    assert!(hw.contains("fn line_ready(&mut self) {\n        crate::hal::audio::line_ready();\n    }"), "the plan's step reaches the pins");
+    // the hand-over: a playback takes the line at its start, before it touches anything, and lets it go at its end;
+    // an unkey never ends one that has taken it
+    let audio = code(&root().join("firmware/src/hal/audio.rs"));
+    let body = |name: &str| {
+        let at = audio.find(name).expect(name) + name.len();
+        audio[at..at + audio[at..].find("\n}\n").expect("its end")].trim().to_string()
+    };
+    assert!(body("pub fn play_start() {").starts_with("LINE.store(LINE_PLAYING, Relaxed);"));
+    assert!(body("pub fn play_stop() {").ends_with("LINE.store(LINE_OFF, Relaxed);"));
+    assert!(body("pub fn line_off() {").contains("if LINE.load(Relaxed) == LINE_READY {"));
 }

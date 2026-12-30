@@ -11,7 +11,7 @@ use crate::mock::{block_on, Ev, RecBus, RecHw, State};
 use crate::run::{run, Pin, PA_RAMP_STEPS};
 use bk4829::{reg, Bk4829};
 use ferrite_core::freq::{mhz, Freq10};
-use ferrite_core::path::{Cause, Path, Rx, Sel, Steps, UNKEY_WAIT_MS, XB_AUDIO_DELAY_MS};
+use ferrite_core::path::{Cause, Path, Rx, Sel, Steps, STAGE_READY_MS, UNKEY_WAIT_MS, XB_AUDIO_DELAY_MS};
 use ferrite_core::txplan::Region;
 use ferrite_core::txseq::{Cfg, Kind, Req, TxSeq};
 use std::vec::Vec;
@@ -38,6 +38,7 @@ fn req(tx: Freq10, rx: Freq10) -> Req {
         cal_window: true,
         batt_ok: true,
         power: 2,
+        stage_first: false,
     }
 }
 
@@ -89,6 +90,39 @@ fn key_up_order_on_the_pins() {
     assert_eq!(steps.len(), PA_RAMP_STEPS as usize);
     assert!(steps.windows(2).all(|w| w[0] < w[1]) && *steps.last().unwrap() == hw.pa_level, "{steps:?}");
     assert!(hw.at(|e| *e == Ev::Pin(Pin::Amp(0), false)).is_some(), "muted while keyed: the speaker off");
+}
+
+/// A key-up that asks for the audio stage first (a radiosonde's frame): the stage and the audio line on together, for the
+/// whole of their time with nothing on the air, neither switched off again before the chip keys, and still on once keyed.
+/// After a failed read-back the safe state switches the stage off (the line: the Radio task's `unkeyed`). A key-up that
+/// doesn't ask never touches the line.
+#[test]
+fn the_stage_ready_on_the_pins() {
+    for (stage_first, key_ok) in [(true, true), (true, false), (false, true)] {
+        let (mut path, mut seq, mut hw, st) = receiving(UHF);
+        hw.key_ok = key_ok;
+        let t0 = hw.t;
+        let mut s = Steps::default();
+        seq.key(&Req { kind: Kind::Data, stage_first, ..req(UHF, UHF) }, &mut path, t0, &mut s).unwrap();
+        let st = go(&mut hw, &s, &st);
+        let line = hw.at(|e| *e == Ev::LineReady);
+        assert_eq!(line.is_some(), stage_first, "{:?}", hw.evs());
+        let Some(line) = line else { continue };
+        let last_off = hw.log.iter().rposition(|(_, e)| *e == Ev::Pin(Pin::Amp(0), false)).unwrap();
+        let on = hw.at(|e| *e == Ev::Pin(Pin::Amp(0), true)).unwrap();
+        let end = hw.at(|e| matches!(e, Ev::Key(_) | Ev::Fault(_))).unwrap();
+        assert!(last_off < on && on < line && line < end, "{:?}", hw.evs());
+        assert_eq!([hw.time(on), hw.time(line), hw.time(end) - STAGE_READY_MS], [t0; 3], "{:?}", hw.evs());
+        let early = |e: &Ev| pa_up(e) || matches!(e, Ev::Pin(Pin::Sel(s), true) if s.is_tx());
+        assert!(hw.at(early).is_none_or(|i| hw.time(i) - t0 >= STAGE_READY_MS && i > line), "on the air early: {:?}", hw.evs());
+        if !key_ok {
+            let mut s = Steps::default();
+            seq.safe(&mut path, hw.t, &mut s);
+            go(&mut hw, &s, &st);
+            let (_, last) = hw.log.iter().rfind(|(_, e)| matches!(e, Ev::Pin(Pin::Amp(0), _))).unwrap();
+            assert_eq!(*last, Ev::Pin(Pin::Amp(0), false), "{:?}", hw.evs());
+        }
+    }
 }
 
 /// TX-26, TX-47.2, TONE-8, TX-28: the unkey on the pins in stock's order: end tone, CW ID, the audio stage (PB8) on
@@ -808,7 +842,7 @@ fn tx_test_filters_and_restore() {
 /// soft limiter (REG_2F<7:5>, the de-emphasis gain <13:8> kept); an equaliser raises REG_7D's mic sensitivity by
 /// its steps (0x34 + 11 = 0x3F, ALC off kept; never past it) and sets REG_40's deviation field (top bits kept);
 /// nothing else is written, and the restore puts the four back.
-#[cfg(feature = "bench")]
+#[cfg(feature = "tx")]
 #[test]
 fn tx_test_extra_and_restore() {
     use ferrite_core::txeq::Eq;
@@ -1633,6 +1667,9 @@ impl crate::run::Hw for DryRig {
     }
     async fn wait_ms(&mut self, ms: u32) {
         self.hw.wait_ms(ms).await
+    }
+    fn line_ready(&mut self) {
+        self.hw.line_ready()
     }
     fn muted(&mut self, m: bool) {
         self.hw.muted(m)

@@ -129,10 +129,17 @@ const HALF_MS: u32 = BLOCK_IN as u32 * 1_000 / ferrite_core::audio::ADC_HZ;
 pub static SSTV_EV: Channel<M, ferrite_core::sstv::Event, 8> = Channel::new();
 /// SSTV-5: a picture to send on the transmission the UI task just keyed; stop it (SSTV-5.4); its end (true: all of
 /// it); and the frame being sent.
-pub static SSTV_TX: Signal<M, ferrite_core::sstv::Send> = Signal::new();
+/// (The sonde screen's frames go the same way: [`ToSend`]. One data transmission runs at a time.)
+pub static SSTV_TX: Signal<M, ToSend> = Signal::new();
 pub static SSTV_STOP: AtomicBool = AtomicBool::new(false);
 pub static SSTV_DONE: Signal<M, bool> = Signal::new();
 pub static SSTV_FRAME: AtomicU32 = AtomicU32::new(0);
+/// What [`SSTV_TX`] plays.
+pub enum ToSend {
+    Picture(ferrite_core::sstv::Send),
+    #[cfg(feature = "sonde")]
+    Sonde(ferrite_core::sonde::Send),
+}
 /// Radiosondes: frames heard, to the UI task: the row of `ferrite_core::sstv::ROW_RING` each is held in (the SSTV screen
 /// and the sonde screen are never open together, so the ring is free) and its bytes.
 #[cfg(feature = "sonde")]
@@ -805,7 +812,12 @@ pub async fn task() {
                 if capturing {
                     audio::capture_stop();
                 }
-                let whole = OwnFrame(play_sstv(send)).await; // ferrite#471: its locals off this frame
+                // ferrite#471: its locals off this frame
+                let whole = match send {
+                    ToSend::Picture(p) => OwnFrame(play_sstv(p)).await,
+                    #[cfg(feature = "sonde")]
+                    ToSend::Sonde(f) => OwnFrame(play_sonde(f)).await,
+                };
                 if capturing {
                     clock::for_audio().await;
                     adc::init();
@@ -1009,6 +1021,43 @@ async fn play_sstv(s: ferrite_core::sstv::Send) -> bool {
             tail -= 1;
         }
         more = fill(half, &mut e, &mut pic, more);
+    }
+    audio::play_stop();
+    !stopped
+}
+
+/// Radiosondes: one frame out of DAC1, until it ends or [`SSTV_STOP`]; true when all of it went.
+#[cfg(feature = "sonde")]
+async fn play_sonde(s: ferrite_core::sonde::Send) -> bool {
+    use ferrite_core::sonde::{Modulator, Send};
+    let air = s.air();
+    let mut m = Modulator::new(&air, Send::TX);
+    SSTV_STOP.store(false, Relaxed);
+    // silence once `more` is false
+    let fill = |half: usize, m: &mut Modulator, mut more: bool| -> bool {
+        for d in &audio::DAC_BUF[half * BLOCK_DAC..(half + 1) * BLOCK_DAC] {
+            let x = if more { m.next() } else { None };
+            more &= x.is_some();
+            d.store(to_dac(x.unwrap_or(0)), Relaxed);
+        }
+        more
+    };
+    let mut more = fill(0, &mut m, true);
+    more = fill(1, &mut m, more);
+    clock::for_audio().await; // PWR-26.4
+    audio::DAC_HALF.reset();
+    audio::play_start();
+    let mut stopped = false;
+    let mut tail = 2;
+    while tail > 0 {
+        let half = audio::DAC_HALF.wait().await as usize;
+        if more && SSTV_STOP.load(Relaxed) {
+            (more, stopped) = (false, true);
+        }
+        if !more {
+            tail -= 1;
+        }
+        more = fill(half, &mut m, more);
     }
     audio::play_stop();
     !stopped

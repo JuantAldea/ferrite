@@ -252,7 +252,7 @@ fn ages() {
     assert!(amber(&t) > 0, "the page's row");
 }
 
-/// The frequency: ◀▶ by 10 kHz to the band's ends; typed, 400 to 406 MHz only; the active slot's when a sonde could be
+/// The frequency: ◀▶ by 10 kHz to the band's ends; typed, 400 to 406 MHz or an amateur band; the active slot's when a sonde could be
 /// there. The radio follows, and is let go on leaving.
 #[test]
 fn the_frequency() {
@@ -275,11 +275,11 @@ fn the_frequency() {
     for (d, end) in [(7, false), (5, true)] {
         t.taps(&[Key::Digit(4), Key::Digit(0), Key::Digit(d)]);
         t.shows("Sonde frequency, MHz");
-        t.shows("400-406 MHz");
+        t.shows("400-406 or amateur");
         t.taps(&[Key::Digit(3), Key::Digit(5), Key::Menu]);
         assert_eq!(t.name() == "Sondes", end, "{}", t.toast());
         if !end {
-            assert_eq!(t.toast(), "Out of range / 400-406 MHz only");
+            assert_eq!(t.toast(), "Out of range / 400-406 or amateur");
             while t.name() != "Sondes" {
                 t.tap(Key::Exit);
             }
@@ -293,6 +293,8 @@ fn the_frequency() {
         (mhz(402) + 71_250, Key::Left, mhz(402) + 71_000),
         (mhz(406), Key::Right, mhz(406)),
         (mhz(400), Key::Left, mhz(400)),
+        (mhz(450) - 1, Key::Right, mhz(450) - 1_000),
+        (mhz(420), Key::Left, mhz(420)),
     ] {
         t.app.sonde_tune(from).unwrap();
         t.live.mode = ModeLive::Sonde { freq: from, rssi: -90, open: true };
@@ -308,6 +310,7 @@ fn the_frequency() {
     assert!(!t.app.sonde_decoding(&t.live));
 
     // opened again: where it was, or where the slot is
+    t.app.sonde_tune(mhz(400)).unwrap();
     t.open(Dest::Sondes);
     assert_eq!(t.app.sonde_freq(), mhz(400));
     t.tap(Key::Exit);

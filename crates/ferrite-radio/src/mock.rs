@@ -39,6 +39,8 @@ pub enum Ev {
     /// TONE-21.1: the keyed chip's microphone off.
     MicOff(u8),
     Muted(bool),
+    /// The audio line on, silent.
+    LineReady,
     EndTone,
     CwId,
     Tail,
@@ -121,6 +123,7 @@ impl RecHw {
                     }
                     s.pa = v;
                 }
+                Ev::LineReady => assert!(s.pa == 0 && s.keyed.is_none(), "{}", at("the audio line switched on the air")),
                 Ev::Key(n) => s.keyed = Some(n),
                 Ev::Unkey(n) => {
                     assert_eq!(s.pa, 0, "{}", at("chip unkeyed with PA drive"));
@@ -159,6 +162,9 @@ impl Hw for RecHw {
     async fn wait_ms(&mut self, ms: u32) {
         self.rec(Ev::Wait(ms));
         self.t += ms;
+    }
+    fn line_ready(&mut self) {
+        self.rec(Ev::LineReady);
     }
     fn muted(&mut self, m: bool) {
         self.rec(Ev::Muted(m));

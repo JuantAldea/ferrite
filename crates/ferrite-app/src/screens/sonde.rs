@@ -1,5 +1,6 @@
 //! Radiosondes (MENU 0 4 9): the sondes heard, in the order they were first heard, with each one's distance, height and
-//! the way to it; and one sonde's page. While it is open the radio listens on the header's frequency ([`crate::sonde`]).
+//! the way to it; one sonde's page; and the page that sends (#, or PTT on any of them: [`crate::sonde_tx`]). While it is
+//! open the radio listens on the header's frequency ([`crate::sonde`]).
 //!
 //! What can't be known is said, never guessed: a sonde without a GPS fix, encrypted, or of a kind that gives its
 //! position some other way has no place, or its last one, marked as old.
@@ -34,17 +35,26 @@ const STILL_CM_S: u16 = 50;
 const ROWS: usize = 11;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct SondeScr {
-    pub cur: Cursor,
-    /// The page of the one selected.
-    pub page: bool,
+pub enum Page {
+    List,
+    /// The one selected.
+    Sonde,
+    /// What our own frames say, and whether they can go.
+    Send,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SondeScr {
+    pub cur: Cursor,
+    pub page: Page,
+}
+
+crate::screens::shared::mix_enum!(Page);
 crate::screens::shared::mix_fields!(SondeScr { cur, page });
 
 pub fn open(app: &mut App) -> Screen {
     app.sonde_open();
-    Screen::Sonde(SondeScr { cur: Cursor::default(), page: false })
+    Screen::Sonde(SondeScr { cur: Cursor::default(), page: Page::List })
 }
 
 const ALL: fn(u16) -> bool = |_| true;
@@ -222,6 +232,69 @@ fn weather_rows(s: &Sonde, rows: &mut Rows) {
     }
 }
 
+/// The Send page's rows: what happens now, then what a frame says.
+#[inline(never)]
+fn send_rows(app: &App, here: Option<Fix>) -> Rows {
+    let mut rows = Rows::new();
+    let tx = &app.sonde_tx;
+    let mut b = Buf::<40>::new();
+    if tx.busy() {
+        let _ = uwrite!(b, "Sending no. {}", tx.number());
+        rows.text(b"Now", RED, b.as_bytes());
+    } else if let Some(r) = app.sonde_refusal().or(tx.refused) {
+        let (why, what) = app.sonde_why(r);
+        rows.text(b"Blocked", AMBER, why.as_bytes());
+        rows.text(b"To send", AMBER, what.as_bytes());
+    } else {
+        rows.text(b"Now", TEXT, b"hold PTT to send");
+    }
+    if let Some(s) = app.sonde_serial() {
+        rows.text(b"Serial", TEXT, s.trim_ascii_end());
+    }
+    let a = app.active();
+    let level = ferrite_core::txcal::band_power(app.sonde_freq(), app.slot(a).cfg().power);
+    b.clear();
+    let _ = uwrite!(b, "{}, slot {}'s", ["Low", "Mid", "High"][level as usize % 3], (b'A' + a) as char);
+    if app.dry_tx() {
+        b.set(super::transmit::DRY_NOTE);
+    }
+    rows.text(b"Power", TEXT, b.as_bytes());
+    match here {
+        _ if !tx.place => rows.text(b"Position", TEXT, b"not sent"),
+        None => rows.text(b"Position", AMBER, b"not sent, no GPS fix"),
+        Some(f) => {
+            let mut p = Buf::<32>::new();
+            pos_text(f.pos, app.set.coord_fmt, &mut p);
+            rows.text(b"Position", TEXT, p.as_bytes());
+        }
+    }
+    rows.text(b"Format", TEXT, if tx.newer { b"newest sondes'" } else { b"usual" });
+    rows.text(b"Time", TEXT, if app.sat_now().is_some() { b"sent" } else { b"not sent, not known" });
+    b.clear();
+    let _ = uwrite!(b, "{} since power-on", tx.sent);
+    rows.text(b"Sent", TEXT, b.as_bytes());
+    rows
+}
+
+/// A page's rows, as many as the screen has room for.
+fn draw_rows(app: &mut App, lcd: &mut impl Panel, rows: &[Row]) {
+    let (mut y, mut drawn) = (LIST_Y, 0);
+    for (i, (label, v, c)) in rows.iter().enumerate() {
+        if y + w::kv_h(&w::KV_DETAIL, v.as_bytes(), 0) > w::HINT_Y - 2 {
+            break;
+        }
+        y = app.kv(lcd, i, y, 0, &w::KV_DETAIL, label, v.as_bytes(), *c, false);
+        drawn = i + 1;
+    }
+    // rows that end higher than last time clear what the old ones left below
+    let was = app.drawn.table_end as i32;
+    if was > y {
+        lcd.fill(0, y, W, was - y, BG);
+    }
+    app.drawn.table_end = y as i16;
+    app.forget(R_ROW + drawn, ROWS - drawn);
+}
+
 impl SondeScr {
     fn render_list(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let n = count(cx.store);
@@ -280,27 +353,25 @@ impl SondeScr {
         mhz_text(s.freq, &mut f);
         app.list_head(lcd, s.serial(), f.as_bytes());
         let rows = rows_of(app, &s, model.as_bytes(), cx.store.data().fix());
-        let (mut y, mut drawn) = (LIST_Y, 0);
-        for (i, (label, v, c)) in rows.list().iter().enumerate() {
-            if y + w::kv_h(&w::KV_DETAIL, v.as_bytes(), 0) > w::HINT_Y - 2 {
-                break;
-            }
-            y = app.kv(lcd, i, y, 0, &w::KV_DETAIL, label, v.as_bytes(), *c, false);
-            drawn = i + 1;
-        }
-        // rows that end higher than last time clear what the old ones left below
-        let was = app.drawn.table_end as i32;
-        if was > y {
-            lcd.fill(0, y, W, was - y, BG);
-        }
-        app.drawn.table_end = y as i16;
-        app.forget(R_ROW + drawn, ROWS - drawn);
+        draw_rows(app, lcd, rows.list());
+    }
+
+    fn render_send(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
+        let mut f = Buf::<16>::new();
+        mhz_text(app.sonde_freq(), &mut f);
+        app.list_head(lcd, f.as_bytes(), if app.sonde_tx.out() { b"on the air" } else { b"send" });
+        let rows = send_rows(app, app.sonde_place(cx.store));
+        draw_rows(app, lcd, rows.list());
     }
 }
 
 impl View for SondeScr {
     fn name(self) -> &'static str {
-        if self.page { "Sonde" } else { "Sondes" }
+        match self.page {
+            Page::List => "Sondes",
+            Page::Sonde => "Sonde",
+            Page::Send => "Sonde TX",
+        }
     }
 
     fn own_arrows(self) -> bool {
@@ -309,45 +380,63 @@ impl View for SondeScr {
 
     fn key(self, app: &mut App, e: KeyEvent, st: &impl ChannelStore) {
         use Press::*;
+        let to = |app: &mut App, page| app.screen = Screen::Sonde(SondeScr { page, ..self });
         match (e.key, e.press, self.page) {
+            (Key::Exit, Short, Page::Send) if app.sonde_tx.busy() => app.sonde_stop(),
+            (Key::Exit, Short, Page::List) => app.back(),
+            (Key::Exit, Short, _) => to(app, Page::List),
+            (Key::Menu, Short, Page::Send) => app.sonde_tx.place = !app.sonde_tx.place,
+            (Key::Menu, Short, Page::List) if self.cur.sel < count(st) => to(app, Page::Sonde),
+            (Key::Hash, Short, Page::List | Page::Sonde) => to(app, Page::Send),
+            (Key::Hash, Short, Page::Send) => app.sonde_tx.newer = !app.sonde_tx.newer,
+            (Key::Left | Key::Right, Short | Repeat, Page::Sonde) => self.knob(app, if e.key == Key::Left { -1 } else { 1 }, st),
+            (Key::Left | Key::Right, Short | Repeat, _) => app.sonde_step(e.key == Key::Right),
+            (Key::Digit(d), Short, Page::List | Page::Send) => app.open_screen(Screen::Entry(Entry::new(EntryFor::Setting(FreqSet::Sonde), Some(d)))),
             (Key::Up | Key::Down, Short | Repeat, _) => self.knob(app, if e.key == Key::Up { -1 } else { 1 }, st),
-            (Key::Left | Key::Right, Short | Repeat, true) => self.knob(app, if e.key == Key::Left { -1 } else { 1 }, st),
-            (Key::Left | Key::Right, Short | Repeat, false) => app.sonde_step(e.key == Key::Right),
-            (Key::Digit(d), Short, false) => app.open_screen(Screen::Entry(Entry::new(EntryFor::Setting(FreqSet::Sonde), Some(d)))),
-            (Key::Menu, Short, false) if self.cur.sel < count(st) => app.screen = Screen::Sonde(SondeScr { page: true, ..self }),
-            (Key::Exit, Short, true) => app.screen = Screen::Sonde(SondeScr { page: false, ..self }),
-            (Key::Exit, Short, false) => app.back(),
             _ => {}
         }
     }
 
+    /// PTT sends from any of the pages, on the one that shows what goes out.
+    fn ptt(self, app: &mut App, down: bool) {
+        if down {
+            app.screen = Screen::Sonde(SondeScr { page: Page::Send, ..self });
+            app.sonde_ptt(true);
+        } // (its release: `App::ptt_released`, whatever screen is up by then)
+    }
+
     fn knob(self, app: &mut App, d: i32, st: &impl ChannelStore) {
-        let cur = self.cur.step(d, count(st), ROWS2, &ALL);
-        app.screen = Screen::Sonde(SondeScr { cur, ..self });
+        if self.page != Page::Send {
+            let cur = self.cur.step(d, count(st), ROWS2, &ALL);
+            app.screen = Screen::Sonde(SondeScr { cur, ..self });
+        }
     }
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         // each sonde its own page; the list keeps one as it moves
-        if app.page(lcd, (self.page, if self.page { self.cur.sel } else { 0 })) {
+        if app.page(lcd, (self.page, if self.page == Page::Sonde { self.cur.sel } else { 0 })) {
             app.drawn.table_end = 0;
         }
         // every age on it moves by the second
         let ver = cx.store.data().sonde().map_or(0, |l| l.version());
-        if !app.gate((self, ver, app.now / 1000, cx.store.data().fix(), app.sonde_freq(), listening(app, cx.live), app.sonde_deaf().is_some())) {
+        let tx = &app.sonde_tx;
+        let sending = (self.page == Page::Send).then(|| (tx.busy(), (tx.out(), tx.number(), tx.sent), (tx.place, tx.newer), app.sonde_refusal().or(tx.refused).map(|r| app.sonde_why(r))));
+        if !app.gate((self, ver, app.now / 1000, cx.store.data().fix(), app.sonde_freq(), listening(app, cx.live), (app.sonde_deaf().is_some(), sending))) {
             return;
         }
-        if self.page {
-            self.render_page(app, lcd, cx)
-        } else {
-            self.render_list(app, lcd, cx)
+        match self.page {
+            Page::List => self.render_list(app, lcd, cx),
+            Page::Sonde => self.render_page(app, lcd, cx),
+            Page::Send => self.render_send(app, lcd, cx),
         }
     }
 
-    fn hints(self, _: &App) -> Hints {
-        if self.page {
-            hints!(LR "Prev/next", "BACK" "List")
-        } else {
-            hints!("OK" "Open", LR "Freq", "0-9" "Type")
+    fn hints(self, app: &App) -> Hints {
+        match self.page {
+            Page::List => hints!("OK" "Open", LR "Freq", "#" "Send"),
+            Page::Sonde => hints!(LR "Prev/next", "BACK" "List"),
+            Page::Send if app.sonde_tx.busy() => hints!("BACK" "Stop"),
+            Page::Send => hints!("PTT" "Send", "OK" "Position", "#" "Format"),
         }
     }
 }
