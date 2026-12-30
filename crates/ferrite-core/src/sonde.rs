@@ -275,10 +275,12 @@ impl Sonde {
 }
 
 /// The sondes heard since power-on. Each keeps its row: a new one goes on the end, or, when all [`KEEP`] are taken, in
-/// the place of the one silent longest.
+/// the place of the one silent longest, but for the one being looked for ([`Log::keep`]).
 pub struct Log {
     list: [Sonde; KEEP],
     len: u8,
+    /// One more than the row that is never given away; 0 for none.
+    kept: u8,
     /// The calibration of the sonde heard last: one frequency is listened to, so one sonde at a time.
     calib: Calib,
     /// Moves on with every change.
@@ -320,7 +322,7 @@ impl Log {
             seen: 0,
             seen_ms: 0,
         };
-        Log { list: [NONE; KEEP], len: 0, calib: Calib::new(), version: 0, bad: 0 }
+        Log { list: [NONE; KEEP], len: 0, kept: 0, calib: Calib::new(), version: 0, bad: 0 }
     }
 
     /// A frame as the receiver gave it, heard at `now_ms` on `freq`. It is corrected in place. False when it said nothing
@@ -400,7 +402,15 @@ impl Log {
             self.len += 1;
             return self.len as usize - 1;
         }
-        (0..KEEP).max_by_key(|&i| ago(now_s, self.list[i].at_s)).unwrap_or(0)
+        (0..KEEP).filter(|&i| i + 1 != self.kept as usize).max_by_key(|&i| ago(now_s, self.list[i].at_s)).unwrap_or(0)
+    }
+
+    /// The sonde in row `i` stays however long it is silent, until another is kept: one on the ground is soon the one
+    /// silent longest, and it is the one looked for.
+    pub fn keep(&mut self, i: usize) {
+        if i < self.len as usize {
+            self.kept = i as u8 + 1;
+        }
     }
 
     pub fn list(&self) -> &[Sonde] {
@@ -650,7 +660,21 @@ mod tests {
         assert!(hear(&mut log, &said(&name(9), 1, 100), 51));
         let rows: std::vec::Vec<_> = log.list().iter().map(|s| s.serial[7] - b'0').collect();
         assert_eq!(rows, [0, 9, 2, 3, 4, 5]);
+
+        // the one looked for stays, though silent longest, and the next longest goes; until another is
+        let rows = |log: &Log| log.list().iter().map(|s| s.serial[7] - b'0').collect::<std::vec::Vec<_>>();
+        log.keep(2);
+        assert!(hear(&mut log, &said(&name(8), 1, 100), 52));
+        assert_eq!(rows(&log), [0, 9, 2, 8, 4, 5]);
+        log.keep(KEEP); // no such row
+        assert!(hear(&mut log, &said(&name(7), 1, 100), 53));
+        assert_eq!(rows(&log), [0, 9, 2, 8, 7, 5]);
+        log.keep(0);
+        assert!(hear(&mut log, &said(&name(6), 1, 100), 54));
+        assert_eq!(rows(&log), [0, 9, 6, 8, 7, 5]);
         assert_eq!((log.list()[1].frames, log.list()[1].top_m), (1, log.list()[1].alt_m), "nothing of the old one's");
+        log.clear();
+        assert_eq!(log.kept, 0);
     }
 
     /// Twelve wrong bytes a half are corrected. Past that a frame adds no sonde, but its good blocks still update one.

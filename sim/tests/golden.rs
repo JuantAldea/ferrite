@@ -938,6 +938,50 @@ fn sondes_match_their_goldens() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// Hunting a sonde from its page: the go-to dial standing still, walking and once the sonde is silent, without our own fix
+/// and for one that gives no place; and Fox hunt with its level.
+#[cfg(feature = "sonde")]
+#[test]
+fn sonde_hunt_matches_its_goldens() {
+    use ferrite_app::chan::ChannelStore;
+    use ferrite_core::keys::Key;
+    let at = jump_names().position(|n| n.ends_with("Sondes")).expect("Sondes in the jump list");
+    let mut failures = Vec::new();
+    let mut r = Radio::new();
+    r.sim.jump(at);
+    r.wait(1000);
+    r.press(Key::Menu);
+    r.press(Key::Menu);
+    r.wait(1000);
+    failures.extend(check("sonde-goto", &r.sim.screen_rgb()));
+    r.press(Key::Menu);
+    r.wait(12_000);
+    failures.extend(check("sonde-fox", &r.sim.screen_rgb()));
+    r.press(Key::Menu);
+    let f = r.sim.store().extra.fix.get().expect("a fix");
+    r.sim.store().extra.fix.set(Some(ferrite_app::data::Fix { speed_kmh: 5, heading: 120, ..f }));
+    r.wait(1000);
+    failures.extend(check("sonde-goto-moving", &r.sim.screen_rgb()));
+    r.sim.store().extra.fix.set(Some(f));
+    // one silent for a while: the arrow and the distance amber
+    r.press(Key::Exit);
+    r.press(Key::Right);
+    r.press(Key::Menu);
+    r.wait(1000);
+    failures.extend(check("sonde-goto-old", &r.sim.screen_rgb()));
+    r.sim.store().extra.fix.set(None);
+    r.wait(1000);
+    failures.extend(check("sonde-goto-no-fix", &r.sim.screen_rgb()));
+    r.press(Key::Exit);
+    r.press(Key::Right);
+    r.press(Key::Menu); // (no place: Fox hunt at once)
+    r.press(Key::Menu);
+    r.wait(1000);
+    failures.extend(check("sonde-goto-no-place", &r.sim.screen_rgb()));
+    assert!(r.sim.store().data().sonde().is_some_and(|l| l.len() >= 3));
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// The RM-08's Bluetooth group (MENU 0 3 9) and its device pages, with the module on and two devices found and one
 /// saved (the simulator has no module: its state is set as the firmware's UI task would set it).
 #[cfg(feature = "bt-audio")]

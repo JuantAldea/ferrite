@@ -791,7 +791,7 @@ fn on_a_list(s: Screen) -> Kept {
         Screen::MsgCard(_) => Exempt("the message is kept by its number (msgcard tests)"),
         Screen::Contacts(_) | Screen::AprsSent(_) | Screen::Recall(_) => LIT,
         #[cfg(feature = "sonde")]
-        Screen::Sonde(_) => Exempt("no row moves: a full list gives the row of the sonde silent longest to a new one"),
+        Screen::Sonde(_) => Exempt("no row moves: a full list gives a new one the row of the sonde silent longest, never that of the open page"),
         Screen::QuickMsgs(_) | Screen::SameCodes(_) | Screen::Dtmf(_) => Exempt("fixed places: nothing moves them"),
         Screen::Hf(_) => Exempt("the frequency itself is kept"),
         Screen::Edit(_) | Screen::Quick(_) | Screen::QGrid(_) | Screen::Advanced(_) | Screen::Status(_) | Screen::Shortcut(_) => FIXED,

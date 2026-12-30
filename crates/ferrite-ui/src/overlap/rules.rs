@@ -190,6 +190,11 @@ impl Board<'_> {
                 if crate::fonts::UI == "rm08" && self.own_box(a, b) {
                     continue;
                 }
+                // (a letter on a dial, drawn with it, stands where it points: on no line)
+                let points = |t: &Tx| t.s.len() == 1 && self.items[t.k].ok != 0;
+                if points(a) != points(b) {
+                    continue;
+                }
                 // side by side: nothing between them on the row
                 let (l, r) = if a.end <= b.x { (a, b) } else { (b, a) };
                 if self.wall(l, r) {
@@ -413,6 +418,15 @@ mod tests {
             line(p, 8, 60, b"Tone");
             line(p, 100, 62, b"88.5");
         }), ["row"]);
+        // a letter on a dial beside a line of text; a word there is one of the line's
+        let dial = |s: &'static [u8]| kinds(|p| {
+            {
+                let _dial = crate::widgets::overlap_ok();
+                line(p, 8, 60, s);
+            }
+            line(p, 100, 62, b"88.5");
+        });
+        assert_eq!((dial(b"N").len(), dial(b"No")), (0, std::vec!["row"]));
         // two texts nearly run together
         let gap = |g: i32| kinds(|p| {
             let x = 8 + line(p, 8, 60, b"WW");

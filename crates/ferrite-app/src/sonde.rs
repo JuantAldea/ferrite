@@ -55,6 +55,11 @@ impl SondeLive {
         self.log.borrow().list().get(i as usize).copied()
     }
 
+    /// The one at `i` stays however long it is silent, until another is kept: its page is open, or it is being looked for.
+    pub(crate) fn keep(&self, i: u16) {
+        self.log.borrow_mut().keep(i as usize);
+    }
+
     /// Frames read, of the sondes last heard on `freq`: another number after each more.
     pub(crate) fn frames_on(&self, freq: Freq10) -> u32 {
         self.log.borrow().list().iter().filter(|s| s.freq == freq).map(|s| s.frames as u32).sum()

@@ -3,11 +3,16 @@
 //! open the radio listens on the header's frequency ([`crate::sonde`]); SIDE2 on the list scans for sondes
 //! ([`crate::sonde_scan`]).
 //!
+//! OK on a sonde's page hunts it, on two screens there are already: the go-to dial, which leads to its last place, and
+//! Fox hunt, with the level on its frequency. OK and ◀▶ go from one to the other, as between the position and the
+//! satellites.
+//!
 //! What can't be known is said, never guessed: a sonde without a GPS fix, encrypted, or of a kind that gives its
 //! position some other way has no place, or its last one, marked as old.
 
 use super::entry::{Entry, EntryFor, FreqSet};
-use super::gps::{alt_u, speed_u};
+use super::fox::{self, Fox, Whose};
+use super::gps::{alt_u, speed_u, Target};
 use super::lists::*;
 use super::shared::*;
 use super::{Cx, Hints, View};
@@ -28,6 +33,8 @@ use ufmt::uwrite;
 
 /// A sonde sends every second: not heard for this long, it is out of range or down.
 const LOST_S: u32 = 30;
+/// Read within this many seconds, the level on its frequency is its own.
+const HEARD_S: u32 = 3;
 /// A height is news as the highest only when it is this much over the height now, metres.
 const FELL_M: i32 = 100;
 /// Climbing or falling slower than this, it is neither, cm/s.
@@ -44,20 +51,26 @@ pub enum Page {
     Sonde,
     /// What our own frames say, and whether they can go.
     Send,
+    /// The way to the one selected: the go-to dial.
+    Go,
+    /// The level on its frequency: Fox hunt.
+    Fox,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SondeScr {
     pub cur: Cursor,
     pub page: Page,
+    /// How [`Page::Fox`] is set.
+    pub fox: Fox,
 }
 
 crate::screens::shared::mix_enum!(Page);
-crate::screens::shared::mix_fields!(SondeScr { cur, page });
+crate::screens::shared::mix_fields!(SondeScr { cur, page, fox });
 
 pub fn open(app: &mut App) -> Screen {
     app.sonde_open();
-    Screen::Sonde(SondeScr { cur: Cursor::default(), page: Page::List })
+    Screen::Sonde(SondeScr { cur: Cursor::default(), page: Page::List, fox: Fox::START })
 }
 
 const ALL: fn(u16) -> bool = |_| true;
@@ -82,6 +95,26 @@ fn listening(app: &App, live: &LiveAll) -> &'static [u8] {
 /// A scan goes over the whole band just now, on no frequency.
 fn sweeping(app: &App) -> bool {
     app.radio.sonde_scan.is_some_and(|s| s.sweeping())
+}
+
+/// The one whose page is open keeps its row in the list, however long it is silent: the page, and a hunt from it, stay on it.
+fn keep(st: &impl ChannelStore, i: u16) {
+    if let Some(l) = st.data().sonde() {
+        l.keep(i);
+    }
+}
+
+/// The level on the frequency listened on, as Fox hunt keeps it; 0 while the radio doesn't listen there.
+fn level(app: &App, live: &LiveAll) -> u8 {
+    match live.mode {
+        ModeLive::Sonde { freq, rssi, .. } if freq == app.sonde_freq() => fox::of_dbm(rssi),
+        _ => 0,
+    }
+}
+
+/// Its place is the one it says now, not an old one: what the hunt shows in amber otherwise.
+fn placed_now(s: &Sonde, now_s: u32) -> bool {
+    s.place == Place::Known && ago(now_s, s.place_s) < LOST_S
 }
 
 /// Where it was last.
@@ -337,6 +370,11 @@ fn draw_rows(app: &mut App, lcd: &mut impl Panel, rows: &[Row]) {
     app.forget(R_ROW + drawn, ROWS - drawn);
 }
 
+/// The one selected isn't in the list any more.
+fn gone(app: &mut App, lcd: &mut impl Panel) {
+    app.empty(lcd, b"No such sonde", b"The list changed");
+}
+
 impl SondeScr {
     fn render_list(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let n = count(cx.store);
@@ -394,13 +432,49 @@ impl SondeScr {
 
     fn render_page(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let Some((s, model)) = cx.store.data().sonde().and_then(|l| l.get(self.cur.sel).map(|s| (s, l.model(&s)))) else {
-            return app.empty(lcd, b"No such sonde", b"The list changed");
+            return gone(app, lcd);
         };
         let mut f = Buf::<16>::new();
         mhz_text(s.freq, &mut f);
         app.list_head(lcd, s.serial(), f.as_bytes());
         let rows = rows_of(app, &s, model.as_bytes(), cx.store.data().fix());
         draw_rows(app, lcd, rows.list());
+    }
+
+    /// Hunting the one selected: listened for where it was heard. A sonde without a place has no way to it, only a level.
+    fn hunt(self, app: &mut App, st: &impl ChannelStore) {
+        let Some(s) = st.data().sonde().and_then(|l| l.get(self.cur.sel)) else { return };
+        app.sonde_scan_stop();
+        let _ = app.sonde_tune(s.freq); // (refused only when the region has changed since)
+        let now = app.now;
+        app.fox.reset(now);
+        app.fox.cur = 0;
+        app.screen = Screen::Sonde(SondeScr { page: if s.placed() { Page::Go } else { Page::Fox }, ..self });
+    }
+
+    fn render_go(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>, s: &Sonde) {
+        if !s.placed() {
+            // (whose: our own fix may be missing too)
+            let mut b = Buf::<32>::new();
+            b.push(s.serial());
+            b.push(b": no position");
+            return app.empty(lcd, b.as_bytes(), lacks(s.place).as_bytes());
+        }
+        let now_s = app.now / 1000;
+        let (mut t, mut age) = (Buf::<12>::new(), Buf::<16>::new());
+        age_text(ago(now_s, s.place_s), &mut t);
+        let _ = uwrite!(age, "{} ago", Txt(t.as_bytes()));
+        let to = Target { name: s.serial(), pos: pos_of(s), age, alt_m: Some(s.alt_m), old: !placed_now(s, now_s) };
+        super::gps::go(app, lcd, &to, cx.store.data().fix());
+    }
+
+    fn render_fox(self, app: &mut App, lcd: &mut impl Panel, s: &Sonde) {
+        if let Some((why, what)) = app.sonde_deaf() {
+            return app.empty(lcd, why.as_bytes(), what.as_bytes());
+        }
+        // green: the level is this sonde's, its frames are read
+        let heard = ago(app.now / 1000, s.at_s) < HEARD_S;
+        self.fox.draw(app, lcd, Whose::Named(s.serial()), heard);
     }
 
     fn render_send(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
@@ -418,7 +492,13 @@ impl View for SondeScr {
             Page::List => "Sondes",
             Page::Sonde => "Sonde",
             Page::Send => "Sonde TX",
+            Page::Go => "Go to sonde",
+            Page::Fox => "Fox hunt",
         }
+    }
+
+    fn title(self, _: &App, b: &mut Buf<10>) {
+        b.set(if self.page == Page::Go { b"Go to" } else { self.name().as_bytes() });
     }
 
     fn own_arrows(self) -> bool {
@@ -438,9 +518,21 @@ impl View for SondeScr {
         match (e.key, e.press, self.page) {
             (Key::Exit, Short, Page::Send) if app.sonde_tx.busy() => app.sonde_stop(),
             (Key::Exit, Short, Page::List) => app.back(),
+            (Key::Exit, Short, Page::Go | Page::Fox) => to(app, Page::Sonde),
             (Key::Exit, Short, _) => to(app, Page::List),
+            (Key::Menu | Key::Left | Key::Right, Short, Page::Go) => to(app, Page::Fox),
+            (Key::Menu | Key::Left | Key::Right, Short, Page::Fox) => to(app, Page::Go),
+            (_, _, Page::Fox) => {
+                let fox = self.fox.keyed(app, e);
+                app.screen = Screen::Sonde(SondeScr { fox, ..self });
+            }
+            (_, _, Page::Go) => {}
+            (Key::Menu, Short, Page::Sonde) => self.hunt(app, st),
             (Key::Menu, Short, Page::Send) => app.sonde_tx.place = !app.sonde_tx.place,
-            (Key::Menu, Short, Page::List) if self.cur.sel < count(st) => to(app, Page::Sonde),
+            (Key::Menu, Short, Page::List) if self.cur.sel < count(st) => {
+                keep(st, self.cur.sel);
+                to(app, Page::Sonde);
+            }
             (Key::Side(2), Short, Page::List) => app.sonde_scan_toggle(),
             (Key::Hash, Short, Page::List | Page::Sonde) => to(app, Page::Send),
             (Key::Hash, Short, Page::Send) => app.sonde_tx.newer = !app.sonde_tx.newer,
@@ -462,16 +554,47 @@ impl View for SondeScr {
     }
 
     fn knob(self, app: &mut App, d: i32, st: &impl ChannelStore) {
-        if self.page != Page::Send {
+        if matches!(self.page, Page::List | Page::Sonde) {
             let cur = self.cur.step(d, count(st), ROWS2, &ALL);
+            if self.page == Page::Sonde {
+                keep(st, cur.sel);
+            }
             app.screen = Screen::Sonde(SondeScr { cur, ..self });
         }
     }
 
+    /// Hunting, on either page: the level, so that the history goes on behind the dial. Fox hunt keeps the display lit, as
+    /// its own screen does; Battery Save is off already while sondes are listened for.
+    fn tick(self, app: &mut App, live: &LiveAll) {
+        if matches!(self.page, Page::Go | Page::Fox) {
+            let now = app.now;
+            let v = level(app, live);
+            let v = app.fox.hold(now, v);
+            app.fox.feed(now, v, self.fox.col_ms());
+            if self.page == Page::Fox {
+                app.seen = now;
+            }
+        }
+    }
+
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
-        // each sonde its own page; the list keeps one as it moves
-        if app.page(lcd, (self.page, if self.page == Page::Sonde { self.cur.sel } else { 0 })) {
+        let sonde = cx.store.data().sonde().and_then(|l| l.get(self.cur.sel));
+        // each sonde its own page; the list keeps one as it moves; and a hunt's page that says why it is empty is another
+        let part = match self.page {
+            Page::Sonde => self.cur.sel,
+            Page::Go => sonde.is_some_and(|s| s.placed()) as u16,
+            Page::Fox => (app.sonde_deaf().is_some() || sonde.is_none()) as u16,
+            Page::List | Page::Send => 0,
+        };
+        if app.page(lcd, (self.page, part)) {
             app.drawn.table_end = 0;
+        }
+        if self.page == Page::Fox {
+            // (every reading is drawn, not one a second)
+            return match sonde {
+                Some(s) => self.render_fox(app, lcd, &s),
+                None => gone(app, lcd),
+            };
         }
         // every age on it moves by the second
         let ver = cx.store.data().sonde().map_or(0, |l| l.version());
@@ -484,6 +607,11 @@ impl View for SondeScr {
             Page::List => self.render_list(app, lcd, cx),
             Page::Sonde => self.render_page(app, lcd, cx),
             Page::Send => self.render_send(app, lcd, cx),
+            Page::Go => match sonde {
+                Some(s) => self.render_go(app, lcd, cx, &s),
+                None => gone(app, lcd),
+            },
+            Page::Fox => {} // (drawn above)
         }
     }
 
@@ -491,7 +619,9 @@ impl View for SondeScr {
         match self.page {
             Page::List if app.radio.sonde_scan.is_some() => hints!("OK" "Open", "#" "Send", "SIDE2" "Stop"),
             Page::List => hints!("OK" "Open", "#" "Send", "SIDE2" "Scan"),
-            Page::Sonde => hints!(LR "Prev/next", "BACK" "List"),
+            Page::Sonde => hints!("OK" "Hunt", LR "Next", "BACK" "List"),
+            Page::Go => hints!("OK" "Signal", "BACK" "Sonde"),
+            Page::Fox => hints!("OK" "Go to", UD "Length", "2" "Peak"),
             Page::Send if app.sonde_tx.busy() => hints!("BACK" "Stop"),
             Page::Send => hints!("PTT" "Send", "OK" "Position", "#" "Format"),
         }

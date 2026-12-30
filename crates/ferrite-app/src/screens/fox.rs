@@ -9,6 +9,9 @@
 //!
 //! Keys: ▲▼ the history's length (5 to 60 s), 1 starts the graph (its scale with it), the bar and the peak again, 2
 //! clears the peak. Each UI's rows are in `ui/<ui>/geometry.rs` (`fox`); the drawing is here.
+//!
+//! A radiosonde's page has it too ([`super::sonde`]): the same screen and keys, the level that of the frequency the
+//! sondes are listened for on.
 
 use super::shared::*;
 use super::{Cx, Hints, View};
@@ -17,6 +20,7 @@ use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::screens::geometry::fox::*;
 use crate::{App, Screen};
+use ferrite_core::freq::Freq10;
 use ferrite_core::keys::Key;
 use ferrite_core::msg::{LiveAll, RadioCmd};
 use ferrite_ui::assets::DIG_46;
@@ -74,11 +78,23 @@ pub struct FoxState {
     pub cur: u8,
     /// The last Battery Save hold (app ms).
     awake_at: u32,
+    /// The strongest in this 0.75 s and in those before, and which these are ([`FoxState::hold`]; the bytes left over
+    /// here, so that App is no larger for them).
+    #[cfg(feature = "sonde")]
+    held: [u8; 2],
+    #[cfg(feature = "sonde")]
+    held_part: u8,
 }
 
 impl Default for FoxState {
     fn default() -> Self {
-        FoxState { buf: [0; GW], head: 0, n: 0, acc: 0, at: 0, peak: 0, cur: 0, awake_at: 0 }
+        FoxState {
+            buf: [0; GW], head: 0, n: 0, acc: 0, at: 0, peak: 0, cur: 0, awake_at: 0,
+            #[cfg(feature = "sonde")]
+            held: [0; 2],
+            #[cfg(feature = "sonde")]
+            held_part: 0,
+        }
     }
 }
 
@@ -92,6 +108,26 @@ impl FoxState {
     /// length: the columns' time changes).
     pub fn reset(&mut self, now: u32) {
         (self.head, self.n, self.acc, self.at, self.peak) = (0, 0, 0, now, 0);
+        #[cfg(feature = "sonde")]
+        {
+            self.held = [0; 2];
+        }
+    }
+
+    /// The strongest of `v` and the last 0.75 to 1.5 s: a sonde sends for 0.6 s of every second, and its level is to
+    /// stand still between two frames.
+    #[cfg(feature = "sonde")]
+    pub fn hold(&mut self, now: u32, v: u8) -> u8 {
+        const PART_MS: u32 = 750;
+        let part = (now / PART_MS) as u8; // (called every tick: it never misses a whole round of them)
+        self.held = match part.wrapping_sub(self.held_part) {
+            0 => self.held,
+            1 => [0, self.held[0]],
+            _ => [0; 2],
+        };
+        self.held_part = part;
+        self.held[0] = self.held[0].max(v);
+        self.held[0].max(self.held[1])
     }
 
     fn push(&mut self, v: u8) {
@@ -198,7 +234,21 @@ pub fn range(s: Option<(u8, u8)>, sep: &[u8]) -> Buf<24> {
 /// default; a real 0 dBm is close in, a carrier there.
 pub fn level(app: &App, live: &LiveAll) -> u8 {
     let s = &live.slots[app.active as usize];
-    if s.rssi_raw == 0 && !s.carrier { 0 } else { (s.rssi_raw + 160).clamp(1, 255) as u8 }
+    if s.rssi_raw == 0 && !s.carrier { 0 } else { of_dbm(s.rssi_raw) }
+}
+
+/// A reading in dBm as kept here.
+pub(super) fn of_dbm(dbm: i16) -> u8 {
+    (dbm + 160).clamp(1, 255) as u8
+}
+
+/// Whose level it is, for the header.
+pub(super) enum Whose<'a> {
+    /// A slot's, on its frequency.
+    Slot(u8, Freq10),
+    /// A radiosonde's: its serial.
+    #[cfg_attr(not(feature = "sonde"), allow(dead_code))]
+    Named(&'a [u8]),
 }
 
 /// MENU 0 4 7: everything from now, 10 s of history.
@@ -206,10 +256,15 @@ pub fn open(app: &mut App) -> Screen {
     let now = app.now;
     app.fox.reset(now);
     app.fox.cur = 0;
-    Screen::Fox(Fox { span: 1 })
+    Screen::Fox(Fox::START)
 }
 
+crate::screens::shared::mix_fields!(Fox { span });
+
 impl Fox {
+    /// 10 s of history.
+    pub const START: Fox = Fox { span: 1 };
+
     fn i(self) -> usize {
         (self.span as usize).min(SPANS.len() - 1)
     }
@@ -223,17 +278,12 @@ impl Fox {
     pub fn col_ms(self) -> u32 {
         COLS[self.i()] as u32
     }
-}
 
-impl View for Fox {
-    fn name(self) -> &'static str {
-        "Fox hunt"
-    }
-
-    fn key(self, app: &mut App, e: KeyEvent, _: &impl ChannelStore) {
+    /// Its own keys (▲▼, 1, 2), and itself after one.
+    pub(super) fn keyed(self, app: &mut App, e: KeyEvent) -> Fox {
         let now = app.now;
         if !matches!(e.press, Press::Short | Press::Repeat) {
-            return;
+            return self;
         }
         match e.key {
             Key::Up | Key::Down => {
@@ -243,38 +293,35 @@ impl View for Fox {
                     app.fox.reset(now); // the columns' time changes: the graph starts again, the peak kept
                     app.fox.peak = pk;
                 }
-                app.screen = Screen::Fox(Fox { span });
+                return Fox { span };
             }
             Key::Digit(1) => app.fox.reset(now),
             Key::Digit(2) => app.fox.peak = 0,
-            Key::Exit => app.back(),
             _ => {}
         }
+        self
     }
 
-    /// Every tick: the reading, the display held lit as a key would (the level is read off it), and Battery Save
-    /// held off (a sleeping receiver reads nothing).
-    fn tick(self, app: &mut App, live: &LiveAll) {
-        let (now, v) = (app.now, level(app, live));
-        app.fox.feed(now, v, self.col_ms());
-        app.seen = now;
-        if now.wrapping_sub(app.fox.awake_at) >= AWAKE_MS {
-            app.fox.awake_at = now;
-            app.out.push(RadioCmd::Activity);
-        }
-    }
-
-    fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
-        let a = app.active;
-        let f = app.slot(a).freq();
-        let open = cx.live.slots[a as usize].squelch_open;
+    /// The screen: the header (whose level it is, the peak), the level (green while `open`), the bar, the history.
+    pub(super) fn draw(self, app: &mut App, lcd: &mut impl Panel, whose: Whose, open: bool) {
         let (v, pk) = (app.fox.cur, app.fox.peak);
-        // The header: the slot and its frequency, the peak.
         let (y0, y1, base) = HEAD;
-        if app.dirty(1, Mix::new().h(&a).h(&f).h(&pk).get()) {
-            w::badge(lcd, 8, y0 + (y1 - y0 - w::BADGE) / 2, a, true, BG);
-            let fx = 8 + w::BADGE + 6;
-            w::field(lcd, fx, W / 2 - fx, y0, y1, base, w::freq3(f).as_bytes(), const { &w::st(&BODY_B, TEXT, BG, Align::Left) });
+        let who = match &whose {
+            Whose::Slot(a, f) => Mix::new().h(a).h(f),
+            Whose::Named(name) => Mix::new().h(name),
+        };
+        if app.dirty(1, who.h(&pk).get()) {
+            const NAME: &w::Style = &w::st(&BODY_B, TEXT, BG, Align::Left);
+            match whose {
+                Whose::Slot(a, f) => {
+                    w::badge(lcd, 8, y0 + (y1 - y0 - w::BADGE) / 2, a, true, BG);
+                    let fx = 8 + w::BADGE + 6;
+                    w::field(lcd, fx, W / 2 - fx, y0, y1, base, w::freq3(f).as_bytes(), NAME);
+                }
+                Whose::Named(name) => {
+                    w::field(lcd, 8, W / 2 - 8, y0, y1, base, name, NAME);
+                }
+            }
             let mut p = Buf::<16>::from(&b"Peak "[..]);
             p.push(dbm(pk).as_bytes());
             w::field(lcd, W / 2, W / 2 - 8, y0, y1, base, p.as_bytes(), const { &w::st(&BODY_B, AMBER, BG, Align::Right) });
@@ -333,6 +380,37 @@ impl View for Fox {
             w::field(lcd, 8, W - 16 - sw, fy0, fy1, fbase, t.as_bytes(), const { &w::st(&BODY, SUB, BG, Align::Left) });
             w::field(lcd, W - 8 - sw, sw, fy0, fy1, fbase, s, const { &w::st(&BODY_B, TEXT, BG, Align::Right) });
         }
+    }
+}
+
+impl View for Fox {
+    fn name(self) -> &'static str {
+        "Fox hunt"
+    }
+
+    fn key(self, app: &mut App, e: KeyEvent, _: &impl ChannelStore) {
+        if (e.key, e.press) == (Key::Exit, Press::Short) || (e.key, e.press) == (Key::Exit, Press::Repeat) {
+            return app.back();
+        }
+        app.screen = Screen::Fox(self.keyed(app, e));
+    }
+
+    /// Every tick: the reading, the display held lit as a key would (the level is read off it), and Battery Save
+    /// held off (a sleeping receiver reads nothing).
+    fn tick(self, app: &mut App, live: &LiveAll) {
+        let (now, v) = (app.now, level(app, live));
+        app.fox.feed(now, v, self.col_ms());
+        app.seen = now;
+        if now.wrapping_sub(app.fox.awake_at) >= AWAKE_MS {
+            app.fox.awake_at = now;
+            app.out.push(RadioCmd::Activity);
+        }
+    }
+
+    fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
+        let a = app.active;
+        let f = app.slot(a).freq();
+        self.draw(app, lcd, Whose::Slot(a, f), cx.live.slots[a as usize].squelch_open);
     }
 
     fn hints(self, _: &App) -> Hints {
@@ -401,6 +479,25 @@ mod tests {
         s.feed(60_000, 0, 100);
         s.feed(60_100, 0, 100);
         assert_eq!(s.bar_scale(100), None, "nothing read for a long while");
+    }
+
+    /// A sonde's level: a frame of 0.6 s a second stands still between two, and one that stops is gone within 1.5 s.
+    #[cfg(feature = "sonde")]
+    #[test]
+    fn held_between_frames() {
+        let mut s = FoxState::default();
+        s.reset(10_000);
+        for t in (10_000..20_000u32).step_by(50) {
+            let v = if t % 1000 < 600 { 60 } else { 35 };
+            assert_eq!(s.hold(t, v), 60, "{t}");
+        }
+        let gone = (20_000..23_000).step_by(50).find(|&t| s.hold(t, 35) == 35);
+        assert!(gone.is_some_and(|t| (20_600..=21_100).contains(&t)), "{gone:?}");
+        assert_eq!(s.hold(23_000, 80), 80, "a stronger one at once");
+        assert_eq!(s.hold(90_000, 30), 30, "nothing left after a long gap");
+        s.hold(90_050, 70);
+        s.reset(90_100);
+        assert_eq!(s.hold(90_150, 40), 40, "a new start");
     }
 
     /// Columns: the newest on the right, nothing left of the oldest.

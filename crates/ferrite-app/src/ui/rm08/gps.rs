@@ -228,23 +228,23 @@ pub(crate) fn satellites(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, f
     }
 }
 
-/// C15: one waypoint: the dial, its distance big, the bearing and, while moving, the time to get there.
-pub(crate) fn go(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, fix: Option<Fix>, i: u16) {
-    let Some(wp) = data.waypoint(i) else {
-        return app.empty(lcd, b"No such waypoint", b"MENU 0 6 7 lists them");
-    };
+/// C15: one waypoint: the dial, its distance big, the bearing and, while moving, the time to get there. A radiosonde's
+/// last place the same way ([`Target`]).
+pub(crate) fn go(app: &mut App, lcd: &mut impl Panel, to: &Target, fix: Option<Fix>) {
+    let color = |c| if to.old { AMBER } else { c };
     let units = app.set.units;
-    let where_ = fix.map(|f| dist_bearing(f.pos, wp.pos));
+    let where_ = fix.map(|f| dist_bearing(f.pos, to.pos));
     let course = fix.filter(|f| f.speed_kmh >= MOVING_KMH).map(|f| (f.heading, f.speed_kmh));
-    if app.dirty(R_TOP, Mix::new().h(&wp).h(&where_).get()) {
+    if app.dirty(R_TOP, Mix::new().h(to).h(&where_).get()) {
         ferrite_ui::canvas::banded(lcd, 0, 20 + w::TOP_DY, W, 50, BG, |lcd| {
             // (each in its own rows: the name's descenders reach the coordinates' first)
-            lcd.text4_rows(8, 41 + w::TOP_DY, wp.name.as_bytes(), &BODY_B, TEXT, BG, 24 + w::TOP_DY, 46 + w::TOP_DY);
+            lcd.text4_rows(8, 41 + w::TOP_DY, to.name, &BODY_B, TEXT, BG, 24 + w::TOP_DY, 46 + w::TOP_DY);
+            lcd.text4_rows(W - 8 - text4_width(to.age.as_bytes(), &BODY), 41 + w::TOP_DY, to.age.as_bytes(), &BODY, color(SUB), BG, 24 + w::TOP_DY, 46 + w::TOP_DY);
             // the position page's coordinate format (deg-min under a grid square), not the lists' compact one
             let fmt = if app.set.coord_fmt == 3 { 1 } else { app.set.coord_fmt };
             let (mut la, mut lo) = (Buf::<24>::new(), Buf::<24>::new());
-            coord(wp.pos.lat, "N", "S", fmt, &mut la);
-            coord(wp.pos.lon, "E", "W", fmt, &mut lo);
+            coord(to.pos.lat, "N", "S", fmt, &mut la);
+            coord(to.pos.lon, "E", "W", fmt, &mut lo);
             let mut b = Buf::<48>::new();
             b.push(la.as_bytes());
             b.push(b"  ");
@@ -252,12 +252,12 @@ pub(crate) fn go(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, fix: Opti
             lcd.text4_rows(8, 60 + w::TOP_DY, w::fit(b.as_bytes(), &BODY, W - 16), &BODY, SUB, BG, 46 + w::TOP_DY, 66 + w::TOP_DY);
         });
     }
-    if app.dirty(R_NOTE, Mix::new().h(&where_).h(&course).get()) {
+    if app.dirty(R_NOTE, Mix::new().h(&where_).h(&course).h(&to.old).get()) {
         // on the short screen the dial at the left, the distance beside it (GO_X)
         if w::SHORT {
-            dial(lcd, 78, 135, 54, course.map(|c| c.0), where_.map(|w| w.1));
+            dial(lcd, 78, 135, 54, course.map(|c| c.0), where_.map(|w| w.1), color(BLUE));
         } else {
-            dial(lcd, W / 2, 142, 58, course.map(|c| c.0), where_.map(|w| w.1));
+            dial(lcd, W / 2, 142, 58, course.map(|c| c.0), where_.map(|w| w.1), color(BLUE));
         }
         let mut t = Buf::<40>::new();
         match course {
@@ -273,7 +273,7 @@ pub(crate) fn go(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, fix: Opti
             w::field(lcd, 8, W - 16, 204, 221, 217, t.as_bytes(), const { &w::st(&BODY, SUB, BG, Align::Center) });
         }
     }
-    if app.dirty(R_HELP, Mix::new().h(&where_).h(&course).h(&units).get()) {
+    if app.dirty(R_HELP, Mix::new().h(&where_).h(&course).h(&units).h(&to.alt_m).h(&to.old).get()) {
         // the distance and bearing: under the dial, or on the short screen beside it (x GO_X on, y GO_DY higher)
         const GO_X: i32 = if w::SHORT { 140 } else { 0 };
         const GO_DY: i32 = if w::SHORT { 112 } else { 0 };
@@ -285,17 +285,17 @@ pub(crate) fn go(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, fix: Opti
                     let (num, unit) = d.as_bytes().split_at(d.as_bytes().iter().position(|&c| c == b' ').unwrap_or(d.len()));
                     let wn = text4_width(num, &DIG_46) + 4 + text4_width(unit.trim_ascii_start(), &BODY_B);
                     let x = (W + GO_X) / 2 - wn / 2;
-                    let x2 = x + lcd.text4(x, 270 - GO_DY, num, &DIG_46, TEXT, BG);
-                    lcd.text4(x2 + 4, 270 - GO_DY, unit.trim_ascii_start(), &BODY_B, TEXT, BG);
+                    let x2 = x + lcd.text4(x, 270 - GO_DY, num, &DIG_46, color(TEXT), BG);
+                    lcd.text4(x2 + 4, 270 - GO_DY, unit.trim_ascii_start(), &BODY_B, color(TEXT), BG);
                     let mut b = Buf::<40>::new();
                     let _ = uwrite!(b, "{} {}\u{b0}", compass_name(deg), deg);
                     if LARGE {
-                        return go_where_large(lcd, &b, m, course);
+                        return go_where_large(lcd, &b, &beside_bearing(to, m, course.map(|c| c.1), units));
                     }
-                    if let Some((_, kmh)) = course {
-                        // ETA at the present speed
-                        let s = m as u64 * 36 / (kmh as u64 * 10).max(1);
-                        let _ = if s < 3600 { uwrite!(b, " \u{b7} ETA {} min", (s / 60).max(1) as u32) } else { uwrite!(b, " \u{b7} ETA {} h {}", (s / 3600) as u32, (s / 60 % 60) as u32) };
+                    let more = beside_bearing(to, m, course.map(|c| c.1), units);
+                    if !more.is_empty() {
+                        b.push(" \u{b7} ".as_bytes());
+                        b.push(more.as_bytes());
                     }
                     w::field(lcd, GO_X + 8, W - 16 - GO_X, 277 - GO_DY, 296 - GO_DY, 292 - GO_DY, b.as_bytes(), const { &w::st(&BODY_B, TEXT, BG, Align::Center) });
                 }
@@ -320,17 +320,12 @@ fn go_course_short(lcd: &mut impl Panel, t: &[u8]) {
     w::field(lcd, 8, 140, Y.0, Y.1, Y.2, t, const { &w::st(&BODY, SUB, BG, Align::Center) });
 }
 
-/// The RM-08's bearing (16 px): "SE 115°" under the distance, the ETA on a line of its own under it.
+/// The RM-08's bearing (16 px): "SE 115°" under the distance, the ETA or the height on a line of its own under it.
 #[inline(always)]
-fn go_where_large(lcd: &mut impl Panel, b: &Buf<40>, m: u32, course: Option<(u16, u16)>) {
+fn go_where_large(lcd: &mut impl Panel, b: &Buf<40>, more: &Buf<40>) {
     const X: i32 = 140;
     w::field(lcd, X + 8, W - 16 - X, 163, 183, 179, b.as_bytes(), const { &w::st(&BODY_B, TEXT, BG, Align::Center) });
-    let mut e = Buf::<24>::new();
-    if let Some((_, kmh)) = course {
-        let s = m as u64 * 36 / (kmh as u64 * 10).max(1);
-        let _ = if s < 3600 { uwrite!(e, "ETA {} min", (s / 60).max(1) as u32) } else { uwrite!(e, "ETA {} h {}", (s / 3600) as u32, (s / 60 % 60) as u32) };
-    }
-    w::field(lcd, X + 8, W - 16 - X, 183, 203, 199, e.as_bytes(), const { &w::st(&BODY_B, TEXT, BG, Align::Center) });
+    w::field(lcd, X + 8, W - 16 - X, 183, 203, 199, more.as_bytes(), const { &w::st(&BODY_B, TEXT, BG, Align::Center) });
 }
 
 /// The short screen's nearest waypoint (GPS-15): one framed line under the tiles, label, name, "1.2 km NE" and the

@@ -381,6 +381,470 @@ fn why_nothing_is_heard() {
     assert!(!t.cmds().iter().any(|c| matches!(c, RadioCmd::SondeRx(_))));
 }
 
+/// Our own fix, moving or not.
+fn at(t: &T, kmh: u16, heading: u16) {
+    let mut f = t.s.fix.get().or(Sample::sample_fix()).unwrap();
+    (f.speed_kmh, f.heading) = (kmh, heading);
+    t.s.fix.set(Some(f));
+}
+
+/// The radio listens on `freq` and reads `rssi` there.
+fn reads(t: &mut T, freq: ferrite_core::freq::Freq10, rssi: i16) {
+    t.live.mode = ModeLive::Sonde { freq, rssi, open: rssi > -100 };
+}
+
+/// OK on a sonde's page hunts it: the go-to dial leads to it, OK and ◀▶ change between that and Fox hunt, BACK goes back
+/// to its page, from either, and then to the list.
+#[test]
+fn hunting_on_two_screens() {
+    let mut t = sondes(true);
+    t.tap(Key::Menu);
+    t.reads(r#"hints "OK" "Hunt""#);
+    t.tap(Key::Menu);
+    assert_eq!(t.name(), "Go to sonde");
+    t.reads("title=\"Go to\"");
+    for x in ["T1250448", "ago", "North up", "km", "alt 12370 m"] {
+        t.shows(x);
+    }
+    t.hides("ETA");
+    assert!(line(&t).contains(r#"page="go""#) && line(&t).contains(r#"serial="T1250448""#) && line(&t).contains("lat=45."), "{}", line(&t));
+    t.reads(r#"hints "OK" "Signal""#);
+
+    t.tap(Key::Menu);
+    assert_eq!(t.name(), "Fox hunt");
+    for x in ["T1250448", "Peak", "10 s"] {
+        t.shows(x);
+    }
+    assert!(line(&t).contains(r#"page="fox""#), "{}", line(&t));
+    t.reads(r#"hints "OK" "Go to""#);
+    for (k, name) in [(Key::Right, "Go to sonde"), (Key::Left, "Fox hunt"), (Key::Left, "Go to sonde"), (Key::Menu, "Fox hunt")] {
+        t.tap(k);
+        assert_eq!(t.name(), name);
+    }
+    t.tap(Key::Exit);
+    assert_eq!(t.name(), "Sonde");
+    t.tap(Key::Menu);
+    t.tap(Key::Exit);
+    assert_eq!(t.name(), "Sonde");
+    t.tap(Key::Exit);
+    assert_eq!(t.name(), "Sondes");
+    assert!(line(&t).contains("sel=0"), "{}", line(&t));
+}
+
+/// The dial is the waypoints': course up while moving, with the speed; the arrow and the distance go on with each frame.
+/// The height stands where a waypoint has the time to get there, in the chosen units, whole.
+#[test]
+fn the_dial_leads_to_it() {
+    let mut t = sondes(true);
+    let mut far = said();
+    far.position = Position::from_lla(Lla { lat_e7: 462_000_000, lon_e7: -750_000_000, alt_m: 34_999 }, Motion { speed_cm_s: 6_100, course: 95, climb_cm_s: -4_560 }, 8);
+    hear(&mut t, &frame(&far));
+    let i = t.s.sonde.len() - 1;
+    (0..i).for_each(|_| t.knob(1));
+    t.tap(Key::Menu);
+    t.tap(Key::Menu);
+    at(&t, 48, 90);
+    t.wait(1000);
+    t.shows("T9990001");
+    t.shows(if ferrite_ui::fonts::LARGE && ferrite_ui::panel::H <= 240 { "Course up" } else { "Course up \u{b7} 48 km/h" });
+    t.hides("ETA");
+    let (alt, before) = (t.s.sonde.get(i).unwrap().alt_m, t.ui());
+    t.shows(&std::format!("alt {alt} m"));
+    far.position = Position::from_lla(Lla { lat_e7: 455_000_000, lon_e7: -756_000_000, alt_m: 900 }, Motion::default(), 8);
+    far.status.number += 1;
+    hear(&mut t, &frame(&far));
+    t.wait(1000);
+    assert_ne!(before, t.ui());
+    t.shows("alt ");
+    t.app.set.units = 1;
+    far.position = Position::from_lla(Lla { lat_e7: 462_000_000, lon_e7: -767_000_000, alt_m: 34_999 }, Motion::default(), 8);
+    far.status.number += 1;
+    hear(&mut t, &frame(&far));
+    t.wait(1000);
+    let alt = t.s.sonde.get(i).unwrap().alt_m * 3281 / 1000;
+    assert!(alt > 99_999);
+    t.shows(&std::format!("alt {alt} ft")); // the widest
+}
+
+/// A place in degrees and its height in metres.
+type Place3 = (f64, f64, f64);
+
+/// The WGS84 earth-centred axes of a place, in centimetres: worked out here, not by the crate that reads them.
+fn earth_axes((lat, lon, alt): Place3) -> [i32; 3] {
+    let (a, e2) = (6_378_137.0f64, 0.006_694_379_990_141_3f64);
+    let (la, lo) = (lat.to_radians(), lon.to_radians());
+    let n = a / (1.0 - e2 * la.sin() * la.sin()).sqrt();
+    [(n + alt) * la.cos() * lo.cos(), (n + alt) * la.cos() * lo.sin(), (n * (1.0 - e2) + alt) * la.sin()].map(|m| (m * 100.0).round() as i32)
+}
+
+/// Metres and degrees from one place to another on a great circle.
+fn way(a: Place3, b: Place3) -> (f64, f64) {
+    let (la, lb, dl) = (a.0.to_radians(), b.0.to_radians(), (b.1 - a.1).to_radians());
+    let h = ((lb - la) / 2.0).sin().powi(2) + la.cos() * lb.cos() * (dl / 2.0).sin().powi(2);
+    let deg = (dl.sin() * lb.cos()).atan2(la.cos() * lb.sin() - la.sin() * lb.cos() * dl.cos()).to_degrees();
+    (2.0 * 6_371_000.0 * h.sqrt().asin(), deg.rem_euclid(360.0))
+}
+
+/// The place `m` metres from `a` toward `deg`.
+fn from(a: Place3, m: f64, deg: f64, alt: f64) -> Place3 {
+    let (la, th, d) = (a.0.to_radians(), deg.to_radians(), m / 6_371_000.0);
+    let lb = (la.sin() * d.cos() + la.cos() * d.sin() * th.cos()).asin();
+    let lon = a.1.to_radians() + (th.sin() * d.sin() * la.cos()).atan2(d.cos() - la.sin() * lb.sin());
+    (lb.to_degrees(), (lon.to_degrees() + 540.0).rem_euclid(360.0) - 180.0, alt)
+}
+
+/// Degrees between two directions, 0 to 180.
+fn apart(a: f64, b: f64) -> f64 {
+    ((a - b + 540.0).rem_euclid(360.0) - 180.0).abs()
+}
+
+/// What the go-to page draws: the distance in metres and what its last digit is worth, the bearing, and the height.
+fn drawn(t: &mut T) -> (f64, f64, f64, f64) {
+    let d = t.texts();
+    let w: std::vec::Vec<&str> = d.split(" up ").nth(1).unwrap_or_else(|| panic!("no dial: {d}")).split_whitespace().collect();
+    let i = w.iter().position(|x| x.ends_with('\u{b0}')).unwrap_or_else(|| panic!("no bearing: {d}"));
+    let one = match (w[i - 2], w[i - 3].contains('.')) {
+        ("m", _) => 1.0,
+        ("km", true) => 100.0,
+        ("km", false) => 1000.0,
+        _ => panic!("{d}"),
+    };
+    let unit = if w[i - 2] == "km" { 1000.0 } else { 1.0 };
+    let alt = w.iter().position(|x| *x == "alt").map(|k| w[k + 1].parse().unwrap()).unwrap();
+    (w[i - 3].parse::<f64>().unwrap() * unit, one, w[i].trim_end_matches('\u{b0}').parse().unwrap(), alt)
+}
+
+/// The arrow points `deg` clockwise from up: its tip is there and not to either side, and behind it is its notch. Blue,
+/// and amber once the place is 30 s old.
+fn arrow_at(t: &T, deg: f64) -> bool {
+    let old = t.app.now / 1000 - t.s.sonde.get(0).unwrap().place_s >= 30;
+    let color = if old { AMBER } else { ferrite_ui::gfx::BLUE };
+    let (cx, cy, r) = match ferrite_ui::fonts::UI {
+        "rt950" => (120.0, 142.0, 29.0),
+        "rt950xl" => (120.0, 133.0, 27.0),
+        _ => (78.0, 135.0, 27.0),
+    };
+    let there = |deg: f64, far: f64| t.fb.at((cx + far * deg.to_radians().sin()).round() as i32, (cy - far * deg.to_radians().cos()).round() as i32) == color;
+    there(deg, r - 5.0) && !there(deg - 20.0, r - 2.0) && !there(deg + 20.0, r - 2.0) && !there(deg + 180.0, r - 5.0)
+}
+
+/// Both places fed: the sonde's in frames as they come off the air, ours as the GPS gives it. The distance, the bearing,
+/// the height and the arrow are those of a great circle between them, worked out here: all round us, from 15 m to 100 km,
+/// in both hemispheres, across the equator and Greenwich, standing and moving; and
+/// it follows the sonde.
+#[test]
+fn both_places_fed() {
+    let mut t = sondes(false);
+    let (mut worst_m, mut worst_deg, mut n) = (0.0f64, 0.0f64, 0u16);
+    let mut both = |t: &mut T, us: Place3, it: Place3, moving: Option<(u16, u16)>, frame_too: bool| {
+        if frame_too {
+            n += 1;
+            let mut s = said();
+            s.status.number = n;
+            s.position = Position { cm: earth_axes(it), cm_s: [0; 3], ..s.position };
+            hear(t, &frame(&s));
+        }
+        let mut f = Sample::sample_fix().unwrap();
+        (f.pos.lat, f.pos.lon) = ((us.0 * 1e7).round() as i32, (us.1 * 1e7).round() as i32);
+        (f.heading, f.speed_kmh) = moving.unwrap_or((0, 0));
+        t.s.fix.set(Some(f));
+        if t.name() != "Go to sonde" {
+            t.taps(&[Key::Menu, Key::Menu]);
+        }
+        t.wait(1000);
+        let what = std::format!("from {us:?} to {it:?}, {moving:?}");
+        // what stands on the display is what a whole redraw gives: nothing on it is an old place's
+        let screen = |t: &T| (LIST_Y..HINT_Y).flat_map(|y| (0..ferrite_ui::panel::W).map(move |x| (x, y))).map(|(x, y)| t.fb.at(x, y)).collect::<std::vec::Vec<_>>();
+        let stands = screen(t);
+        t.app.redraw_all();
+        t.draw();
+        assert!(stands == screen(t), "{what}: not redrawn");
+        let ((m, deg), (dm, one, ddeg, alt)) = (way(us, it), drawn(t));
+        // (the flat-earth distance of the lists: within 0.5 %, and the bearing to the degree near by)
+        assert!((dm - m).abs() <= one / 2.0 + 1.0 + m * 0.005, "{what}: {dm} m drawn, {m:.1}");
+        let most = if m < 60.0 { 3.0 } else { 1.6 + m / 100_000.0 };
+        assert!(apart(ddeg, deg) <= most, "{what}: {ddeg} degrees drawn, {deg:.2}");
+        assert!((alt - it.2).abs() <= 2.0, "{what}: {alt} m high");
+        t.shows(if moving.is_some() { "Course up" } else { "North up" });
+        assert!(arrow_at(t, ddeg - moving.map_or(0.0, |v| v.0 as f64)), "{what}: the arrow, {ddeg} degrees");
+        (worst_m, worst_deg) = (worst_m.max(((dm - m).abs() - one / 2.0) / m.max(200.0)), worst_deg.max(apart(ddeg, deg)));
+        m
+    };
+    for us in [(40.4168, -3.7038, 0.0), (41.65, -0.004, 0.0), (0.02, 9.45, 0.0), (-33.87, 151.21, 0.0), (68.0, 20.0, 0.0)] {
+        for (i, m) in [15.0, 80.0, 640.0, 3_300.0, 9_800.0, 42_000.0, 100_000.0].into_iter().enumerate() {
+            for deg in (i * 7..360).step_by(45) {
+                let it = from(us, m, deg as f64, 20.0 + m / 4.0);
+                both(&mut t, us, it, None, true);
+                both(&mut t, us, it, Some(((deg as u16 * 5 + 130) % 360, 48)), false);
+            }
+        }
+    }
+
+    // It is followed with each frame, no key pressed: we stand still and it flies past, 50 m a second from west to east.
+    let us = (40.4168, -3.7038, 0.0);
+    let west = from(us, 1_500.0, 300.0, 5_000.0);
+    let ways: std::vec::Vec<_> = (0..60).map(|i| {
+        both(&mut t, us, from(west, 50.0 * i as f64, 90.0, 5_000.0 - 8.0 * i as f64), None, true);
+        drawn(&mut t).2 as u16
+    }).collect();
+    assert!(ways[0] == 300 && (50..=70).contains(&ways[59]), "{ways:?}");
+    assert!(ways.windows(2).all(|w| (0..=5).contains(&((w[1] + 360 - w[0]) % 360))), "with each frame: {ways:?}");
+
+    // A hunt: it falls and drifts, then is silent on the ground; we drive, then walk up to it, never straight. The way is
+    // to its last place all along, and gets shorter to the end.
+    let (mut us, mut it) = ((40.4168, -3.7038, 0.0), from((40.4168, -3.7038, 0.0), 30_000.0, 62.0, 9_000.0));
+    let mut last = f64::MAX;
+    for i in 0..400 {
+        let (m, deg) = way(us, it);
+        if m < 12.0 {
+            break;
+        }
+        let falling = it.2 > 300.0;
+        if falling {
+            it = from(it, 60.0, 100.0, it.2 - 450.0);
+        }
+        let head = (deg + if i % 2 == 0 { 25.0 } else { -25.0 }).rem_euclid(360.0);
+        us = from(us, (m * 0.05).max(4.0), head, 0.0);
+        let now = both(&mut t, us, it, Some((head.round() as u16 % 360, if m > 500.0 { 60 } else { 4 })), falling);
+        assert!(now < last + 60.0);
+        last = now;
+    }
+    assert!(last < 20.0, "{last} m short of it");
+    std::println!("worst: {:.2} % of the distance, {worst_deg:.1} degrees", worst_m * 100.0);
+}
+
+/// An old place is amber, with how long ago it came; one from now isn't. Without our own fix there is no way to it, and the
+/// page says so.
+#[test]
+fn an_old_place_is_amber() {
+    let mut t = sondes(true);
+    let amber = |t: &T| t.px(LIST_Y, HINT_Y, AMBER);
+    let hunt = |t: &mut T| {
+        t.tap(Key::Menu);
+        t.tap(Key::Menu);
+        t.wait(100);
+        assert_eq!(t.name(), "Go to sonde");
+    };
+    hunt(&mut t);
+    t.shows("1 s ago");
+    assert_eq!(amber(&t), 0);
+    t.wait(35_000);
+    t.shows("36 s ago");
+    assert!(amber(&t) > 200, "the arrow and the distance: {}", amber(&t));
+    t.s.fix.set(None);
+    t.wait(1000);
+    let large = ferrite_ui::fonts::LARGE; // (the RM-08 has the least room, then Ferrite XL)
+    t.shows(if !large { "No GPS fix: no distance" } else if ferrite_ui::panel::H <= 240 { "No GPS fix" } else { "No fix: no distance" });
+    t.hides("km");
+}
+
+/// Hunting listens where the sonde was heard, and the level is of nowhere else.
+#[test]
+fn hunting_tunes_to_it() {
+    let mut t = sondes(true);
+    reads(&mut t, DEFAULT, -70);
+    rx(&mut t);
+    t.tap(Key::Right); // off 403.000
+    t.wait(100);
+    t.tap(Key::Down);
+    t.tap(Key::Menu);
+    t.shows("S4610234");
+    rx(&mut t);
+    t.tap(Key::Menu);
+    t.wait(100);
+    let f = mhz(404) + 50_000;
+    assert_eq!((t.app.sonde_freq(), rx(&mut t)), (f, std::vec![RadioCmd::SondeRx(f)]));
+    t.tap(Key::Menu);
+    t.wait(2000);
+    assert!(t.ui().contains(r#"fox level="-" peak="-""#), "still the old frequency's: {}", t.ui());
+    t.shows("No reading yet");
+    reads(&mut t, f, -101);
+    t.wait(2000);
+    assert!(t.ui().contains(r#"fox level="-101" peak="-101""#), "{}", t.ui());
+    // held, ◀▶ step no frequency here
+    for k in [Key::Left, Key::Right] {
+        t.press(k, 2_000);
+        assert_eq!(t.app.sonde_freq(), f);
+    }
+
+    // from a scan too: it stops
+    t.tap(Key::Exit);
+    t.tap(Key::Exit);
+    if t.name() == "Sonde" {
+        t.tap(Key::Exit);
+    }
+    t.tap(Key::Side(2));
+    assert!(t.app.radio.sonde_scan.is_some());
+    t.tap(Key::Menu);
+    t.tap(Key::Menu);
+    assert!(t.app.radio.sonde_scan.is_none());
+    assert_eq!(t.app.sonde_freq(), f);
+}
+
+/// A sonde sends for 0.6 s of every second: its level stands still between two frames, falls when it stops, and its peak
+/// stays until 2; Fox hunt's other keys work too, and nothing else does. The display stays lit.
+#[test]
+fn the_level_between_two_frames() {
+    let mut t = sondes(true);
+    t.tap(Key::Menu);
+    t.tap(Key::Menu);
+    t.tap(Key::Menu);
+    let fox = |t: &T| t.ui().lines().find(|l| l.starts_with("fox ")).map(std::string::String::from).unwrap();
+    reads(&mut t, DEFAULT, -80);
+    t.wait(600);
+    for _ in 0..8 {
+        reads(&mut t, DEFAULT, -118);
+        t.wait(400);
+        assert!(fox(&t).contains(r#"level="-80" peak="-80""#), "{}", fox(&t));
+        reads(&mut t, DEFAULT, -80);
+        t.wait(600);
+        assert!(fox(&t).contains(r#"level="-80" peak="-80""#), "{}", fox(&t));
+    }
+    reads(&mut t, DEFAULT, -118);
+    t.wait(1_600);
+    assert!(fox(&t).contains(r#"level="-118" peak="-80""#), "{}", fox(&t));
+    t.shows("Peak -80");
+    t.tap(Key::Digit(2));
+    t.wait(100);
+    t.shows("Peak -118");
+    t.tap(Key::Up);
+    t.wait(100);
+    t.shows("20 s");
+    assert!(fox(&t).ends_with("length=20"));
+    t.tap(Key::Digit(1));
+    for k in [Key::Hash, Key::Star, Key::Digit(5), Key::Side(2)] {
+        t.tap(k);
+        assert_eq!((t.name(), t.app.sonde_freq()), ("Fox hunt", DEFAULT), "{k:?}");
+    }
+    t.knob(1);
+    assert!(line(&t).contains("sel=0"));
+    t.wait(300_000);
+    assert_eq!(t.name(), "Fox hunt");
+    assert!(t.app.backlight_duty() > 0, "lit after five minutes");
+    // the history goes on behind the dial, and its length is kept
+    t.tap(Key::Menu);
+    reads(&mut t, DEFAULT, -60);
+    t.wait(1_000);
+    reads(&mut t, DEFAULT, -118);
+    t.wait(2_000); // (longer than it is held)
+    t.tap(Key::Menu);
+    t.wait(100);
+    assert!(fox(&t).contains(r#"peak="-60""#) && fox(&t).ends_with("length=20"), "{}", fox(&t));
+}
+
+/// A sonde without a place has a level only: OK opens Fox hunt at once, and the dial says why there is no way to it, until a
+/// place comes.
+#[test]
+fn hunting_without_a_place() {
+    let mut t = sondes(true);
+    t.tap(Key::Menu);
+    t.tap(Key::Left);
+    assert!(line(&t).contains("place=encrypted"), "{}", line(&t));
+    t.tap(Key::Menu);
+    assert_eq!(t.name(), "Fox hunt");
+    t.shows("V2730915");
+    t.tap(Key::Menu);
+    assert_eq!(t.name(), "Go to sonde");
+    t.shows("V2730915: no position");
+    t.shows("encrypted");
+
+    let mut t = sondes(false);
+    let mut s = said();
+    s.position = Position::default();
+    hear(&mut t, &frame(&s));
+    t.tap(Key::Menu);
+    t.tap(Key::Menu);
+    t.tap(Key::Menu);
+    t.shows("T9990001: no position");
+    t.shows("no GPS fix");
+    s = said();
+    s.status.number += 1;
+    hear(&mut t, &frame(&s));
+    t.wait(1000);
+    t.hides("no position");
+    t.shows("T9990001");
+    t.shows("km");
+}
+
+/// The place is written whole in every format, however far west: on all the layouts.
+#[test]
+fn the_place_is_whole() {
+    let mut t = sondes(false);
+    let mut s = said();
+    s.position = Position::from_lla(Lla { lat_e7: -454_110_333, lon_e7: -1_751_159_500, alt_m: 900 }, Motion::default(), 8);
+    hear(&mut t, &frame(&s));
+    t.taps(&[Key::Menu, Key::Menu]);
+    for (fmt, lat, lon) in [(0, "45.41103", "175.11595"), (1, "45\u{b0}24.66", "175\u{b0}06.95"), (2, "45\u{b0}24'39", "175\u{b0}06'57"), (3, "45\u{b0}24.66", "175\u{b0}06.95")] {
+        t.app.set.coord_fmt = fmt;
+        t.wait(1100);
+        let d = t.texts();
+        let place = d.split("ago ").nth(1).unwrap_or(&d);
+        let (a, b) = (place.find(lat).unwrap_or_else(|| panic!("{fmt}: {d}")), place.find(lon).unwrap_or_else(|| panic!("{fmt}: {d}")));
+        assert!(place[a..b].contains('S') && place[b..].split_once('W').is_some_and(|(x, _)| x.len() < 18), "{fmt}: {d}");
+    }
+}
+
+/// Fox hunt says why nothing can be heard, where the list does; the list emptied meanwhile, both say so.
+#[test]
+fn hunting_when_nothing_can_be_heard() {
+    let mut t = sondes(true);
+    t.tap(Key::Menu);
+    t.tap(Key::Menu);
+    t.tap(Key::Menu);
+    t.tune(mhz(28));
+    t.wait(1000);
+    t.shows("The radio is on HF");
+    t.tune(mhz(146));
+    t.wait(1000);
+    t.hides("The radio is on HF");
+    t.shows("Peak");
+    t.s.sonde.clear();
+    t.wait(1000);
+    t.shows("No such sonde");
+    t.tap(Key::Menu);
+    t.wait(1000);
+    t.shows("No such sonde");
+    t.tap(Key::Exit);
+    t.tap(Key::Menu); // nothing to hunt
+    assert_eq!(t.name(), "Sonde");
+}
+
+/// The one whose page is open, or that is hunted, stays in the list and on the screen, however many others are heard while it
+/// is silent on the ground; turned on to another, that one does.
+#[test]
+fn the_open_one_stays() {
+    for hunted in [false, true] {
+        let mut t = sondes(false);
+        hear(&mut t, &frame(&said()));
+        t.tap(Key::Menu);
+        if hunted {
+            t.tap(Key::Menu);
+        }
+        many(&mut t, 0);
+        t.shows("T9990001");
+        assert_eq!(t.s.sonde.get(0).unwrap().serial(), b"T9990001");
+        if !hunted {
+            t.knob(1);
+            let next = t.s.sonde.get(1).unwrap();
+            many(&mut t, 2 * KEEP as u8);
+            assert_eq!(t.s.sonde.get(1).unwrap().serial(), next.serial());
+            assert_ne!(t.s.sonde.get(0).unwrap().serial(), b"T9990001", "the first is no longer on the screen");
+        }
+    }
+}
+
+/// Twice as many others as the list holds, from number `from` on.
+fn many(t: &mut T, from: u8) {
+    for i in from..from + 2 * KEEP as u8 {
+        t.wait(2_000);
+        let mut s = said();
+        s.status.serial = *b"S0000000";
+        s.status.serial[7] += i % 10;
+        s.status.serial[6] += i / 10;
+        hear(t, &frame(&s));
+    }
+}
+
 /// The way there needs our own position: the GPS runs while the screen is open, unless a fixed one stands in.
 #[test]
 fn the_gps_runs() {

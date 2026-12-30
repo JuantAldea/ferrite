@@ -8,7 +8,7 @@ use super::opts::Of;
 use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
-use crate::data::{Data, Fix, Op, Waypoint, WpSrc};
+use crate::data::{Data, Fix, Op, Pos, Waypoint, WpSrc};
 use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
@@ -145,7 +145,10 @@ impl View for Gps {
             Page::Position => position(app, lcd, data, fix, cx.dev),
             Page::Satellites => satellites(app, lcd, data, fix),
             Page::Waypoints => waypoints(app, lcd, data, fix, self.cur),
-            Page::Go => go(app, lcd, data, fix, self.cur.sel),
+            Page::Go => match data.waypoint(self.cur.sel) {
+                Some(wp) => go(app, lcd, &Target::waypoint(&wp), fix),
+                None => app.empty(lcd, b"No such waypoint", b"MENU 0 6 7 lists them"),
+            },
         }
     }
 
@@ -388,9 +391,48 @@ fn waypoints(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, fix: Option<F
     }
 }
 
+/// What the go-to page (C15) leads to: a waypoint, or a radiosonde's last place (`sonde::Page::Go`).
+pub(crate) struct Target<'a> {
+    pub name: &'a [u8],
+    pub pos: Pos,
+    /// How long ago the place came, beside the name: a sonde's ("12 s ago").
+    pub age: Buf<16>,
+    /// Its height, a sonde's: it stands where a waypoint has the time to get there.
+    pub alt_m: Option<i32>,
+    /// The place is an old one: the arrow, the distance and the age amber.
+    pub old: bool,
+}
+
+crate::screens::shared::mix_fields!(Target<'_> { name, pos, age, alt_m, old });
+
+impl<'a> Target<'a> {
+    fn waypoint(wp: &'a Waypoint) -> Self {
+        Target { name: wp.name.as_bytes(), pos: wp.pos, age: Buf::new(), alt_m: None, old: false }
+    }
+}
+
+/// After the bearing: a sonde's height, or, moving, the time to a waypoint at the present speed; empty for neither.
+fn beside_bearing(to: &Target, m: u32, kmh: Option<u16>, units: u8) -> Buf<40> {
+    let mut b = Buf::<40>::new();
+    match (to.alt_m, kmh) {
+        (Some(alt), _) => {
+            b.push(b"alt ");
+            let mut a = Buf::<40>::new();
+            alt_u(alt, units, &mut a);
+            b.push(a.as_bytes());
+        }
+        (None, Some(kmh)) => {
+            let s = m as u64 * 36 / (kmh as u64 * 10).max(1);
+            let _ = if s < 3600 { uwrite!(b, "ETA {} min", (s / 60).max(1) as u32) } else { uwrite!(b, "ETA {} h {}", (s / 3600) as u32, (s / 60 % 60) as u32) };
+        }
+        (None, None) => {}
+    }
+    b
+}
+
 /// The go-to dial (GPS-19): a ring with N; course up while moving (the ring turns so the direction of travel is
 /// up and N moves round it, a tick marks "ahead"), north up when stopped; the arrow points to the waypoint.
-fn dial(lcd: &mut impl Panel, cx: i32, cy: i32, r: i32, course: Option<u16>, bearing: Option<u16>) {
+fn dial(lcd: &mut impl Panel, cx: i32, cy: i32, r: i32, course: Option<u16>, bearing: Option<u16>, c: u16) {
     ferrite_ui::canvas::banded(lcd, cx - r - 7, cy - r - 9, 2 * r + 15, 2 * r + 17, BG, move |lcd| {
         let _dial = ferrite_ui::widgets::overlap_ok(); // the N in the ring's gap and the needle
         ring(lcd, cx, cy, r, 2, LINE);
@@ -405,7 +447,7 @@ fn dial(lcd: &mut impl Panel, cx: i32, cy: i32, r: i32, course: Option<u16>, bea
         }
         match bearing {
             Some(b) => {
-                arrow(lcd, cx, cy, r / 2, (b as i32 - up).rem_euclid(360), BLUE, BG);
+                arrow(lcd, cx, cy, r / 2, (b as i32 - up).rem_euclid(360), c, BG);
                 lcd.fill_r(cx - 2, cy - 2, 5, 5, 2, TEXT);
             }
             None => lcd.fill(cx - 6, cy, 13, 2, SUB),

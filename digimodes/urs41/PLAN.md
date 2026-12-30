@@ -624,31 +624,33 @@ Checked (Dec 23, 2026): the whole host suite with `sonde` on the RT-950 Pro (3,1
 | A real sonde's readings | Dec 30, 2026, an RS41-SGP at a window, with its own calibration: 11.1 °C, 65 % and 941.6 hPa at 745 m, where the standard atmosphere has 927. Not compared with another receiver's yet; the calibrations in the two checks above are made up |
 | On the air | Dec 30, 2026, the everyday image on the RT-950 Pro, forty made-up packets of the usual kind from a UV-K5 at its lowest power: all forty read, by the sonde receiver too. In the last ten, from 120 m to 33.5 km, the two showed the same temperature and pressure to a tenth, those of the model, and the same humidity to the RT-950 Pro's whole percent. The first humidity came with the thirtieth packet, the last piece it needs |
 
-### 8. A screen to find a sonde (idea, nothing written yet)
+### 8. Hunting a sonde (tried on the bench, not outside yet)
 
-OK on a sonde's page opens it, BACK goes back; OK does nothing there today. It puts together what two screens have already: the arrow and the distance of "Go to waypoint", and the level and its peak of "Fox hunt" (MENU 0 4 7).
+OK on a sonde's page hunts it, on two screens Ferrite has already: the dial of "Go to waypoint", which leads to the sonde's last place, and "Fox hunt", with the level on its frequency. OK (or ◀▶) goes from one to the other, BACK back to the sonde's page. The radio goes on reading its frames on both, so the dial follows it.
 
-From the top:
+On the bench (Dec 30, 2026): a UV-K5 beside the RT-950 Pro sent ten frames, each from another place, while the cable gave the radio another place of its own each time. The dial was right in 21 of 21 readings, from 148 m to 1.3 km (below 1 km, the distances logged were within 1 m), and amber after 30 s of silence. A real GPS wasn't part of it.
+
+Fox hunt there, the same two radios, ten packets with the UV-K5's transmitter switched off between some: the noise at -87 dBm, the UV-K5 at its lowest power at -73 and still; no dip in a sonde's silence of 0.48 s; down to the noise 1.1 to 1.4 s after the last carrier; green while packets came and white after; 2 cleared the peak, and ▲ kept it. The peak was -22 dBm all the same: the UV-K5 sends a burst of 15 ms or more at a higher power each time it keys up, and one reading of it is held like any other and stays as the peak. With that corrected in the UV-K5, none in ten key-ups the same day: -75 to -78 dBm, the noise at -87. A real sonde has no such burst, but other transmitters and interference do.
+
+The first idea was one new screen with the arrow and the level together. Two known ones need no new layout on three radios, and each has the whole display for what it shows.
 
 | | |
 | --- | --- |
-| Header | the serial and the frequency |
-| Arrow | the way to the sonde's last position from our own GPS fix, and under it what "up" is |
-| Distance | large; below it the bearing, and how far up or down |
-| Signal | dBm, its peak, and a bar with a mark at the peak. A key clears the peak |
-| Age | how long ago the position came |
+| Go to | the serial, how long ago the place came, the place, the dial with what "up" is under it, the distance, the bearing, and the sonde's height where a waypoint has the time to get there |
+| Fox hunt | the serial, the peak, the level, the bar and the history, with the keys of MENU 0 4 7: ▲▼ the length, 1 starts again, 2 clears the peak |
 
-- **What "up" is has to be plain on the screen.** No compass was found in Ferrite, only the GPS's direction of travel. Walking, up is the way we go and the text says how far to turn ("Right 38°"). Standing still, north is up and the screen says so. "Go to waypoint" does this already ("Course up", "North up"), changing at 3 km/h; how far to turn, in words, is new.
-- **An old position is shown as old:** the arrow and the distance amber, with the age. A sonde on the ground isn't heard far, so its last position is often from before it landed.
-- **Without our own fix, or without a position of the sonde:** the signal alone, and why there is no arrow.
-- **The level is a peak held for about 1.5 s,** because a sonde sends 0.6 s of every second. It is that of the frequency, not of the sonde: interference or another sonde raises it too. So it shows only for a sonde on the frequency listened to.
+- **What "up" is** the dial says as for a waypoint: "Course up" from 3 km/h, "North up" below. There is no compass, only the GPS's direction of travel. How far to turn, in words, was left out: the arrow shows it.
+- **An old place is amber:** the arrow, the distance and the age, once the sonde has been silent for 30 s or its last frame gave no place. A sonde on the ground isn't heard far, so its last place is often from before it landed.
+- **Without our own fix** the page says so in place of the distance. **A sonde without a place** opens Fox hunt at once, and its dial page says why there is none.
+- **The level is held** for 0.75 to 1.5 s, because a sonde sends 0.6 s of every second. It is that of the frequency, not of the sonde: interference or another sonde raises it too. So it is green only while the sonde's own frames are read.
+- **Hunting listens where the sonde was heard,** and ends a scan.
+- **The sonde hunted keeps its row** (`Log::keep`): silent on the ground, it would be the first to go when a seventh is heard. The list still lasts only until power-off.
 - **The last metres** are for the level and the eyes: the GPS's error is as large as the distance by then.
+- **Ferrite XL's go-to page** cut off the end of the longitude, a waypoint's too. It writes minutes to two decimals now.
 
-The last ten seconds of reception stay on the sonde's page (9): with a good signal they are always full, and they follow an antenna more slowly than the level.
+Text state: `page="go"`, `page="fox"`, the latter with Fox hunt's own line.
 
-To settle: the bar's ends, from readings on a radio (-125 to -70 dBm is a guess); whether 3 km/h is right for someone on foot, who may walk little faster; the layout on the RM-08 and Ferrite XL.
-
-To test: the turn to the left and right and across north; the change between walking and standing; no fix here, none there, an old position; another frequency than the sonde's; the peak held between two frames and cleared; the pictures on the three layouts. Then outside, with a sonde or the UV-K5 at its lowest power put somewhere known.
+To settle outside, with a sonde or the UV-K5 at its lowest power put somewhere known: whether 3 km/h is right for someone on foot, who may walk little faster; whether the hold is right for sweeping an antenna.
 
 ### 9. The last ten seconds (done)
 

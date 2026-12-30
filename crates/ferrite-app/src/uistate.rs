@@ -897,19 +897,7 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 q(l, hits.as_bytes());
             }
         }
-        Screen::Fox(fx) => {
-            // fox hunt: the level and peak, the bar's and the graph's scales (bottom,top), the history's length
-            if let Some(l) = d.ln() {
-                use super::screens::fox::{dbm, range};
-                let st = &app.fox;
-                l.push(b"fox");
-                kq(l, "level", dbm(st.cur).as_bytes());
-                kq(l, "peak", dbm(st.peak).as_bytes());
-                kq(l, "bar", range(st.bar_scale(fx.col_ms()), b",").as_bytes());
-                kq(l, "scale", range(st.scale(), b",").as_bytes());
-                kn(l, "length", fx.secs() as u32);
-            }
-        }
+        Screen::Fox(fx) => fox_line(app, fx, d),
         Screen::Probe(c) => {
             // TSRCH-6, TSRCH-11: the frequency (0 while listening) and level shown, live or the last hit's, held;
             // TSRCH-18: its tone ("" not known, "none"), and whether it asks about TX
@@ -1228,6 +1216,19 @@ fn acars_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::acars::Acars
     }
 }
 
+/// Fox hunt: the level and peak, the bar's and the graph's scales (bottom,top), the history's length.
+fn fox_line(app: &App, fx: screens::fox::Fox, d: &mut Desc) {
+    use screens::fox::{dbm, range};
+    let Some(l) = d.ln() else { return };
+    let st = &app.fox;
+    l.push(b"fox");
+    kq(l, "level", dbm(st.cur).as_bytes());
+    kq(l, "peak", dbm(st.peak).as_bytes());
+    kq(l, "bar", range(st.bar_scale(fx.col_ms()), b",").as_bytes());
+    kq(l, "scale", range(st.scale(), b",").as_bytes());
+    kn(l, "length", fx.secs() as u32);
+}
+
 /// Radiosondes: `sonde page=list n=4 sel=0 freq=403.000 radio=1 bad=0` (radio: the decoder listening on the frequency;
 /// bad: frames that couldn't be read), and while a scan runs ` scan="sweep"`, or the frequency it listens on; on a
 /// sonde's page also ` serial="T1250448" place=known no=2474 age=0
@@ -1235,17 +1236,23 @@ fn acars_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::acars::Acars
 /// `none` nothing yet, `known`, `nofix`, `encrypted`, `unreadable`; last10: a mark for each of the last ten seconds, the
 /// oldest first, `#` a frame read, `x` one that couldn't be, `.` nothing; from lat on only with a position, its last;
 /// temp, humidity and pressure each once it is known). On the Send page ` page="send" … sending=1 sent=12
-/// position=0 newer=0`, and ` refused="needs Extend TX"` while or since it can't.
+/// position=0 newer=0`, `page="go"` and `page="fox"` (hunting it) as on its page, the latter with Fox hunt's own line
+/// before it, and ` refused="needs Extend TX"` while or since it can't.
 #[cfg(feature = "sonde")]
 fn sonde_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::sonde::SondeScr, d: &mut Desc) {
+    use screens::sonde::Page;
+    if s.page == Page::Fox {
+        fox_line(app, s.fox, d);
+    }
     let Some(l) = d.ln() else { return };
     let heard = cx.store.data().sonde();
     l.push(b"sonde");
-    use screens::sonde::Page;
     kq(l, "page", match s.page {
         Page::List => b"list",
         Page::Sonde => b"sonde",
         Page::Send => b"send",
+        Page::Go => b"go",
+        Page::Fox => b"fox",
     });
     kns(l, "n sel", &[heard.map_or(0, |a| a.len()) as u32, s.cur.sel as u32]);
     let mut f = Buf::<16>::new();
@@ -1263,7 +1270,7 @@ fn sonde_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::sonde::Sonde
         }
         return;
     }
-    let Some(x) = heard.filter(|_| s.page == Page::Sonde).and_then(|a| a.get(s.cur.sel)) else { return };
+    let Some(x) = heard.filter(|_| s.page != Page::List).and_then(|a| a.get(s.cur.sel)) else { return };
     kq(l, "serial", x.serial());
     kw(l, " place=", "none known nofix encrypted unreadable", x.place as usize);
     kns(l, "no age", &[x.number as u32, ferrite_core::sonde::ago(app.now / 1000, x.at_s)]);

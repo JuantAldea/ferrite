@@ -220,23 +220,23 @@ pub(crate) fn satellites(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, f
     }
 }
 
-/// C15: one waypoint: the dial, its distance big, the bearing and, while moving, the time to get there.
-pub(crate) fn go(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, fix: Option<Fix>, i: u16) {
-    let Some(wp) = data.waypoint(i) else {
-        return app.empty(lcd, b"No such waypoint", b"MENU 0 6 7 lists them");
-    };
+/// C15: one waypoint: the dial, its distance big, the bearing and, while moving, the time to get there. A radiosonde's
+/// last place the same way ([`Target`]).
+pub(crate) fn go(app: &mut App, lcd: &mut impl Panel, to: &Target, fix: Option<Fix>) {
+    let color = |c| if to.old { AMBER } else { c };
     let units = app.set.units;
-    let where_ = fix.map(|f| dist_bearing(f.pos, wp.pos));
+    let where_ = fix.map(|f| dist_bearing(f.pos, to.pos));
     let course = fix.filter(|f| f.speed_kmh >= MOVING_KMH).map(|f| (f.heading, f.speed_kmh));
-    if app.dirty(R_TOP, Mix::new().h(&wp).h(&where_).get()) {
+    if app.dirty(R_TOP, Mix::new().h(to).h(&where_).get()) {
         // (to y 70: the dial's north mark starts under it, DISP-25)
         ferrite_ui::canvas::banded(lcd, 0, w::SBAR_H, W, 70 - w::SBAR_H, BG, |lcd| {
-            lcd.text4(8, 44, w::fit_name(wp.name.as_bytes(), &BODY_B, W - 16), &BODY_B, TEXT, BG);
+            lcd.text4(8, 44, w::fit_name(to.name, &BODY_B, W - 16), &BODY_B, TEXT, BG);
+            lcd.text4(W - 8 - text4_width(to.age.as_bytes(), &BODY), 44, to.age.as_bytes(), &BODY, color(SUB), BG);
             // the position page's coordinate format (deg-min under a grid square), not the lists' compact one
             let fmt = if app.set.coord_fmt == 3 { 1 } else { app.set.coord_fmt };
             let (mut la, mut lo) = (Buf::<24>::new(), Buf::<24>::new());
-            coord(wp.pos.lat, "N", "S", fmt, &mut la);
-            coord(wp.pos.lon, "E", "W", fmt, &mut lo);
+            coord(to.pos.lat, "N", "S", fmt, &mut la);
+            coord(to.pos.lon, "E", "W", fmt, &mut lo);
             let mut b = Buf::<48>::new();
             b.push(la.as_bytes());
             b.push(b"  ");
@@ -246,8 +246,8 @@ pub(crate) fn go(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, fix: Opti
             lcd.text4(8, 65, w::fit(t.as_bytes(), &BODY, W - 16), &BODY, SUB, BG);
         });
     }
-    if app.dirty(R_NOTE, Mix::new().h(&where_).h(&course).get()) {
-        dial(lcd, W / 2, 133, 54, course.map(|c| c.0), where_.map(|w| w.1));
+    if app.dirty(R_NOTE, Mix::new().h(&where_).h(&course).h(&to.old).get()) {
+        dial(lcd, W / 2, 133, 54, course.map(|c| c.0), where_.map(|w| w.1), color(BLUE));
         let mut t = Buf::<40>::new();
         match course {
             Some((_, kmh)) => {
@@ -258,7 +258,7 @@ pub(crate) fn go(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, fix: Opti
         }
         w::field(lcd, 8, W - 16, 196, 216, 212, t.as_bytes(), const { &w::st(&BODY, SUB, BG, Align::Center) });
     }
-    if app.dirty(R_HELP, Mix::new().h(&where_).h(&course).h(&units).get()) {
+    if app.dirty(R_HELP, Mix::new().h(&where_).h(&course).h(&units).h(&to.alt_m).h(&to.old).get()) {
         ferrite_ui::canvas::banded(lcd, 0, 218, W, w::HINT_Y - 218, BG, |lcd| {
             match where_ {
                 Some((m, deg)) => {
@@ -267,14 +267,15 @@ pub(crate) fn go(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, fix: Opti
                     let (num, unit) = d.as_bytes().split_at(d.as_bytes().iter().position(|&c| c == b' ').unwrap_or(d.len()));
                     let wn = text4_width(num, &DIG_46) + 4 + text4_width(unit.trim_ascii_start(), &BODY_B);
                     let x = W / 2 - wn / 2;
-                    let x2 = x + lcd.text4(x, 258, num, &DIG_46, TEXT, BG);
-                    lcd.text4(x2 + 4, 258, unit.trim_ascii_start(), &BODY_B, TEXT, BG);
+                    let x2 = x + lcd.text4(x, 258, num, &DIG_46, color(TEXT), BG);
+                    lcd.text4(x2 + 4, 258, unit.trim_ascii_start(), &BODY_B, color(TEXT), BG);
                     let mut b = Buf::<40>::new();
                     let _ = uwrite!(b, "{} {}\u{b0}", compass_name(deg), deg);
-                    if let Some((_, kmh)) = course {
-                        // ETA at the present speed
-                        let s = m as u64 * 36 / (kmh as u64 * 10).max(1);
-                        let _ = if s < 3600 { uwrite!(b, " \u{b7} ETA {} min", (s / 60).max(1) as u32) } else { uwrite!(b, " \u{b7} ETA {} h {}", (s / 3600) as u32, (s / 60 % 60) as u32) };
+                    let more = beside_bearing(to, m, course.map(|c| c.1), units);
+                    if !more.is_empty() {
+                        // (a height in feet leaves no room for the dot: "NW 318° alt 114835 ft")
+                        b.push(if to.alt_m.is_some() { b" " } else { " \u{b7} ".as_bytes() });
+                        b.push(more.as_bytes());
                     }
                     w::field(lcd, 8, W - 16, 264, 286, 282, w::fit(b.as_bytes(), &BODY_B, W - 16), const { &w::st(&BODY_B, TEXT, BG, Align::Center) });
                 }
