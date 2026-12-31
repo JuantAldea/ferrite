@@ -57,6 +57,7 @@ pub mod mic;
 pub mod model;
 pub mod msg;
 pub mod name;
+pub mod ook;
 pub mod bootpic;
 pub mod part;
 pub mod pagerrx;
@@ -70,6 +71,7 @@ pub mod reader;
 pub mod restore;
 pub mod rxaudio;
 pub mod rxlevel;
+pub mod remotes;
 pub mod rxsleep;
 /// The RM-08's Bluetooth module (its AT commands, lines and state machine).
 #[cfg(feature = "bt-audio")]

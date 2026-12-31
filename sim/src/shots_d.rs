@@ -204,6 +204,22 @@ pub fn run(scale: u32) {
     s.menu0(&[8, 5, 2]);
     s.save("dtmf-memories");
     s.home();
+    // A15a: the remotes, one ready to send, its switches being set, and a new one's, half typed.
+    if !ferrite_core::model::NO_REMOTES {
+        s.menu0(&[2, 7]);
+        s.save("remotes");
+        s.keys(&[D(1), Key::Right]);
+        s.save("remote-send");
+        s.keys(&[Key::Menu, Key::Right, Key::Right]);
+        s.save("remote-switches");
+        s.keys(&[Key::Exit, Key::Exit, Key::Star]);
+        s.save("remote-delete");
+        s.home();
+        s.menu0(&[2, 7]);
+        s.keys(&[D(2), D(1), D(0), D(1), D(1)]);
+        s.save("remote-new");
+        s.home();
+    }
 
     // The key test after a few keys; MENU 0 9 1 2.
     s.menu0(&[9, 1, 2]);

@@ -110,6 +110,13 @@ pub enum RadioCmd {
     /// after the UI's checks, at `power` (0 low, 1 mid, 2 high: 0 5 6 3, default low), with no end tone or CW ID
     /// after it (TONE-11). The DSP task plays the frame once it is keyed. Preceded by [`RadioCmd::TxPlan`].
     TransmitData { slot: u8, power: u8, on: bool },
+    /// A fixed-code remote's button (MENU 0 2 7), after a [`RadioCmd::TxPlan`]: a data key-up at `power`, `packets`
+    /// of [`crate::remotes::Kind::frames`] and the unkey, all by the Radio task, so PTT held longer sends no more. 0: one
+    /// packet after another until the App ends it (its `code_on`), which cuts a count short too.
+    /// `slot`: the active one (only named in [`TxLive`]); its own settings don't matter. `switches`: 16 bits, the
+    /// lowest byte first. Answered in
+    /// [`TxLive::codes_sent`] or by a refusal.
+    RemoteCode { slot: u8, kind: u8, button: u8, power: u8, packets: u8, switches: [u8; 2] },
     /// Sent just before each [`RadioCmd::Transmit`] key-up: the frequency the UI checked (offset, split and
     /// reverse applied), the region (an index into `txplan::Region::ALL`) and Extend TX, for the Radio task's own
     /// checks (TX-17). Apart from `Transmit` so a command stays 8 bytes. `confirmed`: a person's second PTT on the
@@ -565,6 +572,8 @@ pub struct TxLive {
     pub refusals: u8,
     /// Counts each dialled sequence sent to the end ([`RadioCmd::DtmfSend`]): the UI unkeys when it moves.
     pub dtmf_sent: u8,
+    /// Counts each press's packets sent to the end ([`RadioCmd::RemoteCode`]).
+    pub codes_sent: u8,
     /// VOX hears speech (the tail included): the UI keys the active slot while it is set (VOX-13).
     pub voice: bool,
     /// SAFE-14: the PTT inputs held since boot for over 1 s and not let go (`ferrite_radio::ptt` bits: 1 PTT A,
@@ -699,6 +708,10 @@ pub enum DebugReq {
     #[cfg(feature = "bench-extra")]
     /// TERM-43 (decision 305, a bench test): the BK4829's FSK modem. Answered with [`DebugAns::Fsk`].
     Fsk(crate::fskbench::Ask),
+    #[cfg(feature = "bench")]
+    /// A bench test: a fixed-code remote's frame ([`crate::ook`]), sent at every PTT key-up. Answered with
+    /// [`DebugAns::Ook`].
+    Ook(crate::ook::Ask),
 }
 
 /// TERM-40: a change to [`LcdBench`].
@@ -893,6 +906,9 @@ pub enum DebugAns {
     #[cfg(feature = "bench-extra")]
     /// TERM-43: the FSK modem test's state and counts.
     Fsk(crate::fskbench::Report),
+    #[cfg(feature = "bench")]
+    /// The code PTT sends now (None: PTT transmits as normal), and the frames sent.
+    Ook(crate::ook::Report),
     /// Not done, and why.
     Refused(&'static str),
 }
@@ -1442,8 +1458,9 @@ mod tests {
         // channel numbers (SCAN-19.1, HOME-4.1: 5 bytes a slot, 4 more with the padding, 22 in 24) to 340; the
         // DTMF heard (DEC-6.1: 7 bytes a slot, 12 digits a nibble each) to 364; the slots the watch leaves out
         // (WATCH-16.2) and the APRS squelch's counts (SQL-19.4) to 372; the relay guard's refusals (SAFE-22.1, one
-        // byte, 4 with alignment) to 376; the CW heard (DEC-25.1: 8 bytes a slot, 10 characters of 6 bits) to 400.
-        assert!(core::mem::size_of::<LiveAll>() <= 400, "{}", core::mem::size_of::<LiveAll>());
+        // byte, 4 with alignment) to 376; the CW heard (DEC-25.1: 8 bytes a slot, 10 characters of 6 bits) to 400;
+        // the remotes' packets sent (MENU 0 2 7, one byte, 4 with alignment) to 404.
+        assert!(core::mem::size_of::<LiveAll>() <= 404, "{}", core::mem::size_of::<LiveAll>());
         // Each reader of the GPS watch keeps a copy of the fix; the sky list only the UI.
         assert!(core::mem::size_of::<GpsFix>() <= 32);
         assert!(core::mem::size_of::<GpsSky>() <= 81);

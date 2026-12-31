@@ -204,6 +204,14 @@ SECTIONS
     /* The band scope's and home strip's step (SCOPE-4, MODE-5): once a point, at least 2 ms apart, the Radio
      * task's; the BK4829 writes it calls stay fast. */
     *(.text.*5Radio10scope_tick*);
+    /* Remotes (MENU 0 2 7): a press's code made from its switches, and its key-up, run and unkey: the Radio task's, once
+     * a press, then a look every 20 ms. The timer interrupt that switches the carrier, and what it calls, stay fast. */
+    *(.text.*12ferrite_core7remotes*);
+    *(.text.*12ferrite_core3ookNtB*4Code8frame_us*);
+    *(.text.*12ferrite_core3ookNtB*4Code3new*);
+    *(.text.*5Radio11remote_code*);
+    *(.text.*5Radio7ook_run*);
+    *(.text.*5radio3ook7ook_off*);
     /* The backlight's PWM (DISP-23): set by the UI task only, once a pass. */
     *(.text.*3hal9backlight*);
     . = ALIGN(4);

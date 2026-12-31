@@ -107,6 +107,8 @@ mod hw;
 mod tx;
 #[cfg(all(feature = "tx", feature = "bench"))]
 pub mod afskbk;
+#[cfg(feature = "tx")]
+pub mod ook;
 #[cfg(all(feature = "tx", feature = "bench"))]
 mod suite;
 #[cfg(feature = "tx")]
@@ -422,6 +424,9 @@ struct Radio {
     /// TERM-43 (decision 305): the FSK modem test while it runs.
     #[cfg(feature = "bench-extra")]
     fsk: Option<fskbench::FskRun>,
+    /// A fixed-code remote's frame going out (MENU 0 2 7, or `ook`, a bench test).
+    #[cfg(feature = "tx")]
+    ook: ook::OokState,
     #[cfg(feature = "tx")]
     tx: Tx,
     /// The crossband repeater while it runs (168 + 8 bytes).
@@ -1106,6 +1111,8 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             holds: [(0, 0); ferrite_core::msg::HOLDS],
             #[cfg(feature = "bench-extra")]
             fsk: None,
+            #[cfg(feature = "tx")]
+            ook: Default::default(),
             #[cfg(feature = "tx")]
             tx => |q: *mut Tx| init_fields!(q, Tx {
                 seq: TxSeq::new(),

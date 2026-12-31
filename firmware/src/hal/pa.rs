@@ -22,6 +22,13 @@ pub fn set(v: u8) {
     pin(GPIOA, 5).config(Mode::Analog);
 }
 
+/// The PA drive switched while keyed (a fixed-code remote's frame, `tasks::radio::ook`): the data alone, channel 2 on already ([`set`] at the
+/// key-up's ramp). Dry TX holds it at 0 here too.
+pub fn key(v: u8) {
+    let dry = crate::chan::DRY_TX.load(core::sync::atomic::Ordering::SeqCst);
+    wr(DAC_DHR8R2, ferrite_core::txseq::pa_drive(v, dry) as u32);
+}
+
 /// PA drive 0 V (TX-26.1): the data 0 and nothing else, as stock's unkey (V0.30: one DAC2 = 0 write, then the
 /// 100 ms wait; channel 2 is on from boot to power-off). Channel 2, once on, stays on and holds PA5 at 0 V through
 /// the DAC's output. Switching PA5 to a GPIO driven low here, as before, cut the PA's current in one step at the

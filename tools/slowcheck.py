@@ -37,6 +37,9 @@ SLOW_CALLS = {
     "Radio>::tx_take": "chip owner table: a key-up takes its chip, once per key-up (TX-49.2)",
     "Radio>::tx_release": "chip owner table: transmit lets go, once per unkey (TX-49.2)",
     "ferrite_core::same::": "a SAME header parsed, once per finished burst (DEC-19)",
+    "Radio>::remote_code": "a remote's button: its code, key-up and unkey, once a press (MENU 0 2 7)",
+    "Radio>::ook_run": "a code going out: set up once, then a look every 20 ms; TMR5's interrupt, fast, times it",
+    "ook::Code>::frame_us": "how long a code's frame lasts: once a press, or when `ook` is typed",
 }
 # Slow tables that interrupt context reads on purpose: none of them per sample or per tick. Each entry is (regex,
 # (min, max) size or None, reason). The regex is matched against the reading function and the functions inlined at

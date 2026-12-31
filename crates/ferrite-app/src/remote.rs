@@ -159,6 +159,11 @@ impl App {
             self.show_toast(b"No remote TX", b"satellites", false);
             return Err("satellites: PTT on the radio");
         }
+        // Likewise a remote's page (MENU 0 2 7): its PTT sends the remote's code
+        if matches!(self.screen, Screen::Remotes(r) if r.sends()) {
+            self.show_toast(b"No remote TX", b"Remotes", false);
+            return Err("Remotes: PTT on the radio");
+        }
         // LINK-20.16: likewise HF mode's, on any screen over it (HF-23.2): its PTT keys the HF frequency
         if crate::screens::hf::in_hf(self) {
             self.show_toast(b"No remote TX", b"HF mode", false);

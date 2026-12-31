@@ -793,7 +793,7 @@ fn on_a_list(s: Screen) -> Kept {
         Screen::ChEdit(_) | Screen::Value(_) | Screen::Tones(_) => Exempt("on the slot's channel: closes when the slot leaves it (theme_1.rs)"),
         Screen::MsgCard(_) => Exempt("the message is kept by its number (msgcard tests)"),
         Screen::Contacts(_) | Screen::AprsSent(_) | Screen::Recall(_) => LIT,
-        Screen::QuickMsgs(_) | Screen::SameCodes(_) | Screen::Dtmf(_) => Exempt("fixed places: nothing moves them"),
+        Screen::QuickMsgs(_) | Screen::SameCodes(_) | Screen::Dtmf(_) | Screen::Remotes(_) => Exempt("fixed places: nothing moves them"),
         Screen::Hf(_) => Exempt("the frequency itself is kept"),
         Screen::Edit(_) | Screen::Quick(_) | Screen::QGrid(_) | Screen::Advanced(_) | Screen::Status(_) | Screen::Shortcut(_) => FIXED,
         Screen::Transmit(_) | Screen::TxRefused(_) | Screen::Emergency(_) | Screen::ExtendTx(_) => FIXED,
@@ -816,6 +816,7 @@ fn ask(a: Ask) -> Kept {
         Ask::DeleteChannel(_) | Ask::DeleteZone(_) | Ask::DeletePreset(_) => Tried,
         Ask::ToneTx(_) | Ask::CopyToVfo => Exempt("on the slot's channel (theme_1.rs)"),
         Ask::Reset { .. } | Ask::AcceptCal | Ask::ClearSkips | Ask::ClearRecent => Exempt("all of it, no item"),
+        Ask::DeleteRemote(_) => Exempt("a fixed place"),
     }
 }
 
@@ -824,7 +825,7 @@ fn text(t: TextFor) -> Kept {
         TextFor::Preset(_) | TextFor::Zone(_) | TextFor::Channel(_) | TextFor::ContactName => Tried,
         TextFor::ChannelName => Exempt("on the slot's channel (theme_1.rs)"),
         TextFor::SaveName | TextFor::ContactCall | TextFor::GridWaypoint => Exempt("a new one"),
-        TextFor::DtmfName(_) => Exempt("a fixed place"),
+        TextFor::DtmfName(_) | TextFor::RemoteName(_) | TextFor::RemotePackets(_) => Exempt("a fixed place"),
         TextFor::Callsign | TextFor::PowerOn | TextFor::GridFixed | TextFor::Capcode | TextFor::Clock | TextFor::AprsPath | TextFor::ReplyTo => Exempt("a setting"),
     }
 }

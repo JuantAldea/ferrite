@@ -1777,7 +1777,8 @@ impl App {
             // (paused, HF-6) are left alone. With C the active APRS slot, PTT A opened compose and left HF mode.
             // SAT-10.1 (Discord report, 0.9.14): likewise a satellite's pass page keys its uplink: with C the active APRS
             // slot, PTT there opened Send Message.
-            let hf = screens::hf::in_hf(self) || matches!(self.screen, Screen::Sat(s) if s.on_pass());
+            // A remote's page likewise sends its own code (MENU 0 2 7).
+            let hf = screens::hf::in_hf(self) || matches!(self.screen, Screen::Sat(s) if s.on_pass()) || matches!(self.screen, Screen::Remotes(r) if r.sends());
             // APRS-18.1 (Discord report, 0.9.12, ferrite#554): locked, a PTT on the APRS or pager slot opens nothing:
             // compose or Pages couldn't be used or left until unlocked.
             if !hf && self.locked() && self.aprs_slot(s) {
@@ -2028,6 +2029,7 @@ impl App {
         self.sat_tick(); // SAT-6, SAT-8, SAT-12
         self.screen.tick(self, live);
         screens::transmit::left_tick(self, live);
+        screens::remotes::tick(self, live);
         screens::transmit::timeout(self); // TX-30: on every screen
         self.remote_tick(now, store); // LINK-20: after the screen's own unkeys (TX-30, the Radio task's stops)
         self.remote_keys_tick(now, store); // LINK-19: a remote long press let go on time

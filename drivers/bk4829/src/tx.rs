@@ -10,6 +10,14 @@ use crate::{dcs_codeword, int, reg, tone_word, Bk4829, Bus, Fsk};
 /// (voice) or with the AF DAC (tones and data, microphone off).
 const POWER_TX_MIC: u16 = 0xC1FE;
 const POWER_TX_TONE: u16 = 0xC3FA;
+/// REG_30 bit 3: the output stage (PA gain). Off, the chip sends nothing while its synthesiser keeps running.
+const POWER_PA_GAIN: u16 = 1 << 3;
+
+/// REG_30 for on/off keying a chip already in tone transmit: the carrier on ([`Source::Tones`]'s value) or off.
+pub const fn power_keyed(on: bool) -> u16 {
+    if on { POWER_TX_TONE } else { POWER_TX_TONE & !POWER_PA_GAIN }
+}
+
 /// Stock's wait between the two REG_30 writes that key the chip (0x0801E5CC: a delay of 0x32), about 50 us.
 pub const TX_ON_GAP_US: u32 = 50;
 /// REG_40's low 12 bits at every key-up, stock's (0x0801E9E0): `(REG_40 & 0xF000) | 0x50A`.

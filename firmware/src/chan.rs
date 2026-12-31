@@ -73,6 +73,9 @@ pub const RF_BUSY_KEYED: u8 = 1;
 /// [`crate::hal::pa::set`] and the cable's keyed send rule. False at every power-on: never stored.
 /// A dry-only radio (the RM-08, `ferrite_core::model::DRY_ONLY`) starts on and never turns it off.
 pub static DRY_TX: AtomicBool = AtomicBool::new(ferrite_core::model::DRY_ONLY);
+/// MENU 0 2 7: a remote's code may go on being sent (`App::code_on`). Written only by the UI task, before it hands the
+/// Radio task any command, as [`DRY_TX`]; read by the Radio task while it sends one, when it takes no command.
+pub static CODE_ON: AtomicBool = AtomicBool::new(false);
 /// GPS-22 (TX audit F15): the Radio task drove PB10 low itself just before a key-up; the GPS task takes the pin
 /// back from there (`GpsPower::forced_low`).
 pub static PB10_FORCED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);

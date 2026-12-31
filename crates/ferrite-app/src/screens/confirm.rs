@@ -31,6 +31,8 @@ pub enum Ask {
     DeleteZone(ZoneId),
     /// Delete a range preset, by index (MENU 0 1 4).
     DeletePreset(u8),
+    /// Delete a remote, by its place (MENU 0 2 7).
+    DeleteRemote(u8),
     /// The tone hint's tone is the RX tone now: set it as the TX tone too (TSRCH-16, as tone search's TSRCH-4).
     ToneTx(u16),
     /// Hold 9 on a channel (KEY-23): the active slot's channel to its VFO (VFO-23).
@@ -50,7 +52,7 @@ impl crate::screens::shared::MixIn for Ask {
         match *self {
             Ask::Reset { armed } => m.n(armed as u32),
             Ask::DeleteChannel(n) | Ask::DeleteZone(n) | Ask::ToneTx(n) => m.n(n as u32),
-            Ask::DeletePreset(n) => m.n(n as u32),
+            Ask::DeletePreset(n) | Ask::DeleteRemote(n) => m.n(n as u32),
             Ask::CopyToVfo | Ask::AcceptCal | Ask::ClearSkips | Ask::ClearRecent => m,
         }
     }
@@ -87,6 +89,7 @@ pub(crate) fn words(ask: Ask) -> (&'static str, Option<Txt>, Txt, &'static str) 
         Ask::DeleteChannel(_) => ("Delete this channel?", None, txt!("Every other channel, and the zone it was in."), "Delete"),
         Ask::DeleteZone(_) => ("Delete this zone?", None, txt!("Its channels: they move to no zone and stay in All."), "Delete"),
         Ask::DeletePreset(_) => ("Delete this range?", Some(txt!("Its skipped frequencies too.")), txt!("Every other range preset, and the channels."), "Delete"),
+        Ask::DeleteRemote(_) => ("Delete this remote?", None, txt!("Every other remote."), "Delete"),
         Ask::ClearSkips => ("Clear the skip list?", None, txt!("The channels and frequencies themselves, and the range presets."), "Clear"),
         Ask::ClearRecent => ("Clear the recent list?", None, txt!("The HF VFOs and your channels."), "Clear"),
         Ask::ToneTx(_) => ("Set the TX tone too?", None, txt!("The RX tone is already set. BACK leaves TX as it is.", rm08 = "The RX tone is already set. EXIT leaves TX as it is."), "Set"),
@@ -164,6 +167,15 @@ impl View for Confirm {
                     app.back();
                     if let Screen::ScanLists(s) = app.screen {
                         app.screen = Screen::ScanLists(super::scanlists::ScanLists { cur: Default::default(), ..s });
+                    }
+                }
+                Ask::DeleteRemote(i) => {
+                    if store.data().request(Op::Remote(i, None)) {
+                        app.toast_t(b"Remote", txt!("deleted"));
+                    }
+                    app.back();
+                    if let Screen::Remotes(s) = app.screen {
+                        app.screen = Screen::Remotes(super::remotes::after_delete(s));
                     }
                 }
                 Ask::ClearSkips => {

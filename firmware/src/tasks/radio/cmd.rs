@@ -155,6 +155,13 @@ impl Radio {
             }
             #[cfg(feature = "tx")]
             RadioCmd::TransmitData { slot, power, on } => self.transmit(slot, on, Some(power)).await,
+            #[cfg(feature = "tx")]
+            RadioCmd::RemoteCode { slot, kind, button, power, packets, switches } => {
+                let mut f = core::pin::pin!(self.remote_code(slot, kind, button, power, packets, switches));
+                core::future::poll_fn(|cx| ook::apart(f.as_mut(), cx)).await // in slow flash (memory.x)
+            }
+            #[cfg(not(feature = "tx"))]
+            RadioCmd::RemoteCode { .. } => {}
             _ => {}
         }
     }

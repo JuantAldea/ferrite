@@ -31,7 +31,7 @@ pub const SATELLITES: Range<u32> = 0x00_6000..0x00_8000;
 /// The SI4732 SSB patch (15,832 B with its 64-byte header): imported from the owner's stock firmware, never shipped.
 pub const SSB_PATCH: Range<u32> = 0x00_8000..0x00_C000;
 /// The pager names (DEC-24, decision 514): 16 records of 32 B (ferrite-store `records`), from what was free
-/// (erased on every radio seen: stock left it blank).
+/// (erased on every radio seen: stock left it blank). The remotes (0 2 7), 10 records of 32 B, follow them.
 pub const PAGER_NAMES: Range<u32> = 0x00_C000..0x00_D000;
 /// Free: room for the settings and records above to grow.
 pub const CONFIG_FREE: Range<u32> = 0x00_D000..0x00_E000;

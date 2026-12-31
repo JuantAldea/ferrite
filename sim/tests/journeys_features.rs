@@ -475,3 +475,36 @@ fn fox_hunt() {
     r.press(Key::Exit).wait(200);
     assert_ne!(r.screen(), "Fox hunt");
 }
+
+/// MENU 0 2 7: a remote's packets go out once a press, held or not; with 0 packets the radio stays keyed until PTT is
+/// let go, and stops when the page is left.
+#[test]
+fn a_remote_sends_its_packets_or_while_ptt_is_held() {
+    if ferrite_core::model::NO_REMOTES {
+        return;
+    }
+    let ptt = Key::Ptt(ferrite_core::keys::PTT_A);
+    let mut r = Radio::new();
+    r.menu("0 2 7 1").expect_screen("Switches"); // an empty place
+    r.press(common::key("1")).press(common::key("OK")).wait(300);
+    r.expect_screen("Remote").expect_text("Low power, 10 packets");
+    let keyed = |r: &Radio| r.sim.radio().live.tx.keyed;
+    r.down(ptt).wait(500);
+    r.expect_text("Sending");
+    assert!(keyed(&r), "ten packets take 0.9 s");
+    r.wait(1_000);
+    assert!(!keyed(&r), "held on: no more");
+    r.up(ptt).wait(3_000).expect_no_text("Sending");
+    r.press(common::key("*")).press(common::key("0")).press(common::key("OK")).wait(300);
+    r.expect_screen("Remote").expect_text("Low power, while held");
+    r.down(ptt).wait(5_000);
+    assert!(keyed(&r), "while PTT is held");
+    r.up(ptt).wait(300);
+    assert!(!keyed(&r), "let go");
+    r.wait(3_000).down(ptt).wait(1_000);
+    assert!(keyed(&r));
+    r.press(common::key("BACK")).wait(300);
+    assert!(!keyed(&r) && r.screen() == "Remotes", "the page left");
+    r.up(ptt).wait(300);
+    assert!(!keyed(&r));
+}

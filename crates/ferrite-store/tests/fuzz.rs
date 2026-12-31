@@ -87,6 +87,7 @@ fn populated() -> &'static SimFlash {
         assert!(s.add_preset(&RangePreset { name: Buf::from(b"2 m"), start: 14_400_000, end: 14_800_000, step: 10, mode: 0, narrow: true, skips: 0, resume: 0 }));
         assert!(s.request(Op::Dtmf(3, Some(Dtmf { len: 4, d: [0x12, 0x34, 0, 0, 0, 0, 0, 0] }))));
         assert!(s.request(Op::DtmfName(3, Buf::from(b"Gate"))));
+        assert!(s.request(Op::Remote(3, Some(ferrite_app::data::Remote { kind: 0, power: 0, packets: 7, name: Buf::from(b"Porch"), switches: 0x155 }))));
         let mut cfg = AprsCfg { f5k: 28_878, beacon: 3, power: 1, ssid: 9, ..AprsCfg::DEFAULT };
         cfg.comment[..3].copy_from_slice(b"Hi!");
         assert!(s.set_aprs_cfg(&cfg));

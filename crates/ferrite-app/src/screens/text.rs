@@ -35,6 +35,10 @@ pub enum TextFor {
     PowerOn,
     /// A DTMF memory's name (DTMF-12).
     DtmfName(u8),
+    /// A remote's name (MENU 0 2 7).
+    RemoteName(u8),
+    /// The packets a press sends a remote's code for (MENU 0 2 7): 0-99, digits only.
+    RemotePackets(u8),
     /// A grid square (GPS-21): the fixed position (A8), or a new waypoint.
     GridFixed,
     GridWaypoint,
@@ -51,7 +55,7 @@ pub enum TextFor {
     ReplyTo,
 }
 
-crate::screens::shared::mix_variants!(TextFor { ChannelName, Channel(n), SaveName, Zone(z), Preset(n), Callsign, PowerOn, DtmfName(n), GridFixed, GridWaypoint, Capcode, Clock, AprsPath, ContactCall, ContactName, ReplyTo });
+crate::screens::shared::mix_variants!(TextFor { ChannelName, Channel(n), SaveName, Zone(z), Preset(n), Callsign, PowerOn, DtmfName(n), RemoteName(n), RemotePackets(n), GridFixed, GridWaypoint, Capcode, Clock, AprsPath, ContactCall, ContactName, ReplyTo });
 
 /// What a text takes: any text, a channel name (the name set, CHAN-31), capitals and digits (a callsign, a grid
 /// square), digits only, or a path (capitals and digits with # typing the comma between entries).
@@ -75,6 +79,8 @@ impl TextFor {
             TextFor::Callsign => "Callsign",
             TextFor::PowerOn => "Power-on text",
             TextFor::DtmfName(_) => "DTMF memory name",
+            TextFor::RemoteName(_) => "Remote name",
+            TextFor::RemotePackets(_) => "Packets a press",
             TextFor::GridFixed | TextFor::GridWaypoint => "Grid square",
             TextFor::Capcode => "Pager capcode",
             TextFor::Clock => "Date and time",
@@ -90,9 +96,10 @@ impl TextFor {
             TextFor::Callsign => 10,
             TextFor::Preset(_) | TextFor::ContactName => 12,
             TextFor::ContactCall | TextFor::ReplyTo => 9,
-            TextFor::DtmfName(_) => 10,
+            TextFor::DtmfName(_) | TextFor::RemoteName(_) => 10,
             TextFor::GridFixed | TextFor::GridWaypoint => 6,
             TextFor::Capcode => 7,
+            TextFor::RemotePackets(_) => 2,
             TextFor::Clock => 12,
             _ => 16,
         }
@@ -110,8 +117,10 @@ impl TextFor {
             TextFor::Callsign => Buf::from(app.set.callsign.as_bytes()),
             TextFor::PowerOn => Buf::from(app.set.pon_text.as_bytes()),
             TextFor::DtmfName(i) => Buf::from(store.data().dtmf_name(i).as_bytes()),
+            TextFor::RemoteName(i) => Buf::from(store.data().remote(i).unwrap_or_default().name.as_bytes()),
             TextFor::GridFixed if app.set.fixed_on => Buf::from(&super::lists::grid(app.set.fixed)),
-            TextFor::GridFixed | TextFor::GridWaypoint | TextFor::Clock => Buf::new(),
+            // (the packets as set are on the page it is opened from)
+            TextFor::GridFixed | TextFor::GridWaypoint | TextFor::Clock | TextFor::RemotePackets(_) => Buf::new(),
             TextFor::Capcode if app.set.pocsag_cap == 0 => Buf::new(),
             TextFor::Capcode => {
                 let mut b = Buf::new();
@@ -128,7 +137,7 @@ impl TextFor {
     fn kind(self) -> Kind {
         match self {
             TextFor::Callsign | TextFor::GridFixed | TextFor::GridWaypoint | TextFor::ContactCall => Kind::Caps,
-            TextFor::Capcode | TextFor::Clock => Kind::Digits,
+            TextFor::Capcode | TextFor::Clock | TextFor::RemotePackets(_) => Kind::Digits,
             TextFor::AprsPath => Kind::Path,
             TextFor::ReplyTo => Kind::Pattern,
             TextFor::ChannelName | TextFor::Channel(_) | TextFor::SaveName | TextFor::ContactName => Kind::Name,
@@ -394,6 +403,20 @@ fn keep(to: TextFor, app: &mut App, store: &impl ChannelStore) {
         }
         TextFor::DtmfName(i) => {
             store.data().request(crate::data::Op::DtmfName(i, Buf::from(t.as_bytes())));
+        }
+        TextFor::RemoteName(i) => {
+            if let Some(r) = store.data().remote(i) {
+                store.data().request(crate::data::Op::Remote(i, Some(crate::data::Remote { name: Buf::from(t.as_bytes()), ..r })));
+            }
+        }
+        TextFor::RemotePackets(i) => {
+            // (two digits: PACKETS_MAX at most)
+            if t.is_empty() {
+                return app.toast_t(b"Packets", txt!("0 to 99"));
+            }
+            let packets = t.as_bytes().iter().fold(0u8, |a, &c| a * 10 + (c - b'0'));
+            app.back();
+            return super::remotes::packets_set(app, i, packets, store);
         }
         TextFor::Capcode => {
             // DEC-4: one capcode (21 bits, up to 2,097,151); empty keeps every capcode

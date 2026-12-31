@@ -63,6 +63,8 @@
   |   txtest g3ruh           9600 Bd packet's scrambled NRZ (txdata.py counts the errors)
   |   txtest sweep data bypass eq   REG_47 bypass, limiter off; eq flat to 5 kHz, eq8 8 kHz
   |   txtest suite           every transmit test in one key-up, 60 s (sdrsuite.py)
+  |   ook chip 350/1050 1050/350 350/10850 0110S   bench test: that on/off code at each PTT
+  |                          0, 1, S as on/off us (chip gapfirst: off/on); pa: by the PA; ook off
   |   bk rxaf 700   bk rxaf off   bench test: REG_2B 10:8 after every FM tune (RX filters)
   |   bk rxif 5A20  bk rxif off   bench test: REG_43 after every FM tune (RX IF width)
   |   bk hold 73 4692   bk hold off   bench test: up to 4 registers after every FM tune
@@ -125,6 +127,8 @@
   |   txtest g3ruh           9600 Bd packet's scrambled NRZ (txdata.py counts the errors)
   |   txtest sweep data bypass eq   REG_47 bypass, limiter off; eq flat to 5 kHz, eq8 8 kHz
   |   txtest suite           every transmit test in one key-up, 60 s (sdrsuite.py)
+  |   ook chip 350/1050 1050/350 350/10850 0110S   bench test: that on/off code at each PTT
+  |                          0, 1, S as on/off us (chip gapfirst: off/on); pa: by the PA; ook off
   |   bk rxaf 700   bk rxaf off   bench test: REG_2B 10:8 after every FM tune (RX filters)
   |   bk rxif 5A20  bk rxif off   bench test: REG_43 after every FM tune (RX IF width)
   |   bk hold 73 4692   bk hold off   bench test: up to 4 registers after every FM tune
@@ -187,6 +191,8 @@
   |   txtest g3ruh           9600 Bd packet's scrambled NRZ (txdata.py counts the errors)
   |   txtest sweep data bypass eq   REG_47 bypass, limiter off; eq flat to 5 kHz, eq8 8 kHz
   |   txtest suite           every transmit test in one key-up, 60 s (sdrsuite.py)
+  |   ook chip 350/1050 1050/350 350/10850 0110S   bench test: that on/off code at each PTT
+  |                          0, 1, S as on/off us (chip gapfirst: off/on); pa: by the PA; ook off
   |   bk rxaf 700   bk rxaf off   bench test: REG_2B 10:8 after every FM tune (RX filters)
   |   bk rxif 5A20  bk rxif off   bench test: REG_43 after every FM tune (RX IF width)
   |   bk hold 73 4692   bk hold off   bench test: up to 4 registers after every FM tune

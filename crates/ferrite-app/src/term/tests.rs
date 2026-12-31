@@ -1119,6 +1119,11 @@ fn regs(r: DebugReq) -> DebugAns {
         #[cfg(feature = "bench")]
         DebugReq::Mic(_) => DebugAns::Mic(ferrite_core::vox::MicCapture::from_samples(&[0; 256], 32_000)),
         #[cfg(feature = "bench")]
+        DebugReq::Ook(a) => {
+            use ferrite_core::ook::{Ask, Report};
+            DebugAns::Ook(Report { code: if let Ask::Set(c) = a { Some(c) } else { None }, sent: 0 })
+        }
+        #[cfg(feature = "bench")]
         DebugReq::TxTest(ferrite_core::txtest::Ask::Set(a)) => DebugAns::TxTest(a),
         #[cfg(feature = "bench")]
         DebugReq::TxTest(ferrite_core::txtest::Ask::Show) => DebugAns::TxTest(None),
@@ -1511,6 +1516,50 @@ fn debug_af() {
     assert_eq!(r.serve(6, |_| DebugAns::Mic(cap)), vec![DebugReq::Mic(true)]);
     assert!(r.raw().contains("af PA2: 256 readings in 32000 us"), "{}", r.raw());
     assert!(!super::cmd::writes(b"af"));
+}
+
+#[cfg(feature = "bench")]
+/// `ook chip|pa ON/OFF ON/OFF ON/OFF CODE` sets what every PTT key-up sends, `ook off` ends it, `ook` alone asks (a
+/// read); anything out of range is refused with its reason before anything is sent.
+#[test]
+fn debug_ook() {
+    use ferrite_core::ook::{Ask, Code, How, Order};
+    let kinds = [(350, 1050), (1050, 350), (350, 10_850)];
+    let mut r = Rig::main();
+    r.cmd("ook");
+    assert_eq!(r.serve(4, regs), vec![DebugReq::Ook(Ask::Show)]);
+    assert!(r.raw().contains("ook: off (PTT transmits as normal)"), "{}", r.raw());
+    for (how, w) in [(How::Chip, "chip"), (How::Pa, "PA")] {
+        r.send(b"\r");
+        r.cmd(&std::format!("ook {w} 350/1050 1050/350 350/10850 0110s"));
+        assert_eq!(r.serve(4, regs), vec![DebugReq::Ook(Ask::Set(Code::new(kinds, Order::PulseFirst, b"0110S", how).unwrap()))]);
+        let raw = r.raw();
+        assert!(raw.contains("ook: 5 symbols, 16800 us a frame, keyed by"), "{raw}");
+    }
+    r.send(b"\r");
+    r.cmd("ook chip gapfirst 700/230 350/500 10900/230 S01");
+    let c = Code::new([(700, 230), (350, 500), (10_900, 230)], Order::GapFirst, b"S01", How::Chip).unwrap();
+    assert_eq!(r.serve(4, regs), vec![DebugReq::Ook(Ask::Set(c))]);
+    r.send(b"\r");
+    r.cmd("ook off");
+    assert_eq!(r.serve(4, regs), vec![DebugReq::Ook(Ask::Off)]);
+    for (bad, why) in [
+        ("ook on", "ook chip|pa"),
+        ("ook off now", "ook chip|pa"),
+        ("ook chip 350 1050/350 350/10850 01S", "ook chip|pa"),
+        ("ook chip 350/1050 1050/350 350/70000 01S", "ook chip|pa"),
+        ("ook chip 350/1050 1050/350 350/10850", "ook chip|pa"),
+        ("ook chip 350/1050 1050/350 350/10850 01S 1", "ook chip|pa"),
+        ("ook chip 350/1050 1050/350 350/10850 01F", "0, 1 and S only"),
+        ("ook chip 100/1050 1050/350 350/10850 01S", "150 to 25000 us"),
+        ("ook chip 350/20000 1050/350 350/10850 00000000", "at most 150 ms"),
+    ] {
+        r.send(b"\r");
+        r.cmd(bad);
+        assert!(r.bottom().contains(why), "{bad}: {}", r.bottom());
+        assert_eq!(r.term.debug_req(), None, "{bad}: nothing sent");
+    }
+    assert!(!super::cmd::writes(b"ook") && super::cmd::writes(b"ook off"));
 }
 
 #[cfg(feature = "bench")]
@@ -2052,7 +2101,7 @@ fn debug_no_answer_and_stop() {
 #[test]
 fn user_build_refuses_bench_commands() {
     let mut r = Rig::main();
-    for c in ["mem 20000000 16", "mem32 40010808", "gpio", "bk 0 30", "bk 1 47 6142", "bk 0 dump", "bk settle 2", "si 10 00", "bt AT+VERS?", "rx both", "rx", "mic", "af", "meter", "meter on", "synthfsk cal 1000 0 0", "pin pa15 0", "pin pc9 u", "txtest suite", "txtest", "TXTEST 4fsk", "gps query 1", "gps nmea off", "gps standby 60 quiet", "lcd bl 30", "bk rxaf 700", "fsk", "fsk rx 2400", "fsk tx ffsk1800 5", "crash fault", "crash hang", "acars feed 3", "dac 1000"] {
+    for c in ["mem 20000000 16", "mem32 40010808", "gpio", "bk 0 30", "bk 1 47 6142", "bk 0 dump", "bk settle 2", "si 10 00", "bt AT+VERS?", "rx both", "rx", "mic", "af", "meter", "meter on", "synthfsk cal 1000 0 0", "pin pa15 0", "pin pc9 u", "txtest suite", "txtest", "TXTEST 4fsk", "gps query 1", "gps nmea off", "gps standby 60 quiet", "lcd bl 30", "bk rxaf 700", "fsk", "fsk rx 2400", "fsk tx ffsk1800 5", "crash fault", "crash hang", "acars feed 3", "dac 1000", "ook", "ook chip 350/1050 1050/350 350/10850 01S"] {
         if cfg!(feature = "bt-audio") && c.starts_with("bt ") {
             continue; // the RM-08's `bt` is its own module's, in every build with the line commands
         }
@@ -2060,7 +2109,7 @@ fn user_build_refuses_bench_commands() {
         assert!(r.bottom().contains("not in this build: a bench build has it"), "{c}: {}", r.bottom());
         assert_eq!(r.term.debug_req(), None, "{c}: nothing sent");
     }
-    assert_eq!(super::cmd::BENCH_ONLY.len(), 18);
+    assert_eq!(super::cmd::BENCH_ONLY.len(), 19);
     r.cmd("gps");
     assert_eq!(r.serve(4, regs), vec![DebugReq::Gga], "gps alone is every build's");
     r.send(b"\r");

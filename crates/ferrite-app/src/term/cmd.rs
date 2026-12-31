@@ -1687,7 +1687,7 @@ fn sat_paste<S: ChannelStore>(st: &S, p: &mut SatPaste, line: &[u8], t: &mut Tok
 /// Runs one line: typed after `:`, or read by `load` (`loading`: only the lines a dump holds).
 /// Whether a command line changes something (TERM-25: an unapproved Bluetooth device may only read). Reading
 /// is `get`, `choices`, `help`, `dump`, `mem`/`mem32`, `gpio`, `gps`, `ch`, `zone` or `preset` with nothing more than a number
-/// (they show it), a bare `home`, `rx` or `txtest`, and `bk settle` alone; everything else, `home N`, the BK4829 and SI4732 commands included, counts
+/// (they show it), a bare `home`, `rx`, `txtest` or `ook`, and `bk settle` alone; everything else, `home N`, the BK4829 and SI4732 commands included, counts
 /// as a write.
 pub fn writes(line: &[u8]) -> bool {
     let mut w = line.split(|b| b.is_ascii_whitespace()).filter(|x| !x.is_empty());
@@ -1697,7 +1697,7 @@ pub fn writes(line: &[u8]) -> bool {
     // TERM-36: `gps` and `gps query` only read; `gps standby` puts the module to sleep.
     let second = line.split(|b| b.is_ascii_whitespace()).filter(|x| !x.is_empty()).nth(1);
     let reads = reads || same(c, b"gps") && second.is_none_or(|w| same(w, b"query"));
-    let shows = [&b"ch"[..], b"zone", b"preset", b"quick"].iter().any(|r| same(c, r)) && rest <= 1 || [&b"home"[..], b"rx", b"txtest"].iter().any(|r| same(c, r)) && rest == 0;
+    let shows = [&b"ch"[..], b"zone", b"preset", b"quick"].iter().any(|r| same(c, r)) && rest <= 1 || [&b"home"[..], b"rx", b"txtest", b"ook"].iter().any(|r| same(c, r)) && rest == 0;
     // `bk settle` alone only shows the waits (TERM-31).
     let shows = shows || same(c, b"slot") && rest <= 1; // TERM-35: `slot`, `slot A`
     let shows = shows || same(c, b"xb") && rest == 0; // XB-20: `xb` alone shows the state
@@ -1805,6 +1805,8 @@ const CMDS: &[(&str, C)] = &[
     #[cfg(feature = "bench")]
     ("dac", C::Bench(9)),
     #[cfg(feature = "bench")]
+    ("ook", C::Bench(10)),
+    #[cfg(feature = "bench")]
     ("acars", C::Acars),
     #[cfg(feature = "bench")]
     ("draws", C::Draws),
@@ -1878,7 +1880,7 @@ fn line_run<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, loading: bool,
         #[cfg(feature = "bench")]
         C::Job(j) => Ok(Done::Debug(Job::new([Kind::Gpio, Kind::Mic(false), Kind::Mic(true)][j as usize]))),
         #[cfg(feature = "bench")]
-        C::Bench(b) => [txtest, bk, meter, pin, si, bt, rx, lcd, crash, dac][b as usize](t),
+        C::Bench(b) => [txtest, bk, meter, pin, si, bt, rx, lcd, crash, dac, ook][b as usize](t),
         #[cfg(feature = "bench-extra")]
         C::Extra(b) => [fsk, synthfsk][b as usize](t),
         #[cfg(feature = "bench")]
@@ -2060,7 +2062,7 @@ use super::debug::{BK_REGS, MEM_MAX};
 /// TERM-38 (decision 151): the bench builds' commands (bring-up and tx-bench, the `bench` cargo feature). A receive
 /// or tx build compiles them out but knows their names, so it can say where they are; `gps` alone (the last fix)
 /// is in every build, its `query`, `nmea` and `standby` are the bench's.
-pub const BENCH_ONLY: [&str; 18] = ["dac", "pin", "mem", "mem32", "gpio", "bk", "si", "bt", "rx", "mic", "af", "txtest", "lcd", "fsk", "meter", "synthfsk", "crash", "acars"];
+pub const BENCH_ONLY: [&str; 19] = ["dac", "ook", "pin", "mem", "mem32", "gpio", "bk", "si", "bt", "rx", "mic", "af", "txtest", "lcd", "fsk", "meter", "synthfsk", "crash", "acars"];
 
 /// TERM-38.1: the bench tests no tool in `tools/` calls, in `bench-extra` builds only (the `bench-extra` cargo
 /// feature): the tx-bench image leaves them out to fit in 948 KB (ferrite#523) and knows them by name only.
@@ -2409,6 +2411,57 @@ fn fsk(t: &mut Toks) -> Result<Done, No> {
         return Err(t.say_t(USAGE));
     }
     Ok(Done::Debug(Job::new(Kind::Fsk(ask))))
+}
+
+/// A bench test: `ook` shows the code set, `ook off` ends it, `ook chip|pa [gapfirst] US/US US/US US/US CODE` has every PTT
+/// key-up send CODE for about 0.2 s, once, at Low power (`ferrite_core::ook`): the on and off times (us)
+/// of 0, 1 and S (off and on with `gapfirst`, as sent), then up to 64 of them. `chip` switches the RF chip's output stage, `pa` the PA drive.
+#[cfg(feature = "bench")]
+fn ook(t: &mut Toks) -> Result<Done, No> {
+    use ferrite_core::ook::{Ask, Bad, Code, How, Order, KINDS};
+    const USAGE: Txt = txt!("ook, ook off, ook chip|pa [gapfirst] ON/OFF ON/OFF ON/OFF CODE: 0, 1 and S in us, then the code");
+    fn word<'a>(t: &mut Toks<'a>) -> Result<Option<&'a [u8]>, No> {
+        match t.next()? {
+            None => Ok(None),
+            Some(Tok::Word(w)) => Ok(Some(w)),
+            _ => Err(t.say_t(USAGE)),
+        }
+    }
+    fn pair(w: &[u8]) -> Option<(u16, u16)> {
+        let i = w.iter().position(|&b| b == b'/')?;
+        Some((number(&w[..i])?.try_into().ok()?, number(&w[i + 1..])?.try_into().ok()?))
+    }
+    let ask = match word(t)? {
+        None => Ask::Show,
+        Some(w) if same(w, b"off") => Ask::Off,
+        Some(w) if same(w, b"chip") || same(w, b"pa") => {
+            let how = if same(w, b"pa") { How::Pa } else { How::Chip };
+            let mut kinds = [(0, 0); KINDS];
+            let mut w = word(t)?;
+            let mut order = Order::PulseFirst;
+            if w.is_some_and(|w| same(w, b"gapfirst")) {
+                (order, w) = (Order::GapFirst, word(t)?);
+            }
+            for (i, k) in kinds.iter_mut().enumerate() {
+                let p = if i == 0 { w } else { word(t)? };
+                *k = p.and_then(pair).ok_or_else(|| t.say_t(USAGE))?;
+            }
+            let code = word(t)?.ok_or_else(|| t.say_t(USAGE))?;
+            Ask::Set(Code::new(kinds, order, code, how).map_err(|b| {
+                t.say_t(match b {
+                    Bad::Length => txt!("ook: 1 to 64 symbols"),
+                    Bad::Symbol => txt!("ook: the code is 0, 1 and S only"),
+                    Bad::Time => txt!("ook: on and off times are 150 to 25000 us"),
+                    Bad::Long => txt!("ook: a frame is at most 150 ms, its gap included"),
+                })
+            })?)
+        }
+        Some(_) => return Err(t.say_t(USAGE)),
+    };
+    if t.next()?.is_some() {
+        return Err(t.say_t(USAGE));
+    }
+    Ok(Done::Debug(Job::new(Kind::Ook(ask))))
 }
 
 #[cfg(feature = "bench")]
@@ -3068,7 +3121,7 @@ static HELP: [Txt; 24] = [
 ];
 /// TERM-38: the bench commands' help in a bench build, or where they are in a user build.
 #[cfg(feature = "bench")]
-static HELP_BENCH: [Txt; 31] = [
+static HELP_BENCH: [Txt; 33] = [
     txt!(""),
     txt!("Bench builds only (bring-up, tx-bench; hex addresses, registers and values; Esc stops):"),
     txt!("  mem 20000000 64        bytes of MCU memory (flash, RAM)"),
@@ -3095,6 +3148,8 @@ static HELP_BENCH: [Txt; 31] = [
     txt!("  txtest g3ruh           9600 Bd packet's scrambled NRZ (txdata.py counts the errors)"),
     txt!("  txtest sweep data bypass eq   REG_47 bypass, limiter off; eq flat to 5 kHz, eq8 8 kHz"),
     txt!("  txtest suite           every transmit test in one key-up, 60 s (sdrsuite.py)"),
+    txt!("  ook chip 350/1050 1050/350 350/10850 0110S   bench test: that on/off code at each PTT"),
+    txt!("                         0, 1, S as on/off us (chip gapfirst: off/on); pa: by the PA; ook off"),
     txt!("  bk rxaf 700   bk rxaf off   bench test: REG_2B 10:8 after every FM tune (RX filters)"),
     txt!("  bk rxif 5A20  bk rxif off   bench test: REG_43 after every FM tune (RX IF width)"),
     txt!("  bk hold 73 4692   bk hold off   bench test: up to 4 registers after every FM tune"),

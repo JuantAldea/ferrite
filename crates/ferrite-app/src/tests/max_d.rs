@@ -141,6 +141,10 @@ impl Rig {
                 self.on_at = self.t;
             }
             self.r.take(&c);
+            if matches!(c, RadioCmd::RemoteCode { .. }) {
+                // MENU 0 2 7: keyed, sent and unkeyed within the command
+                self.live.tx.codes_sent = self.live.tx.codes_sent.wrapping_add(1);
+            }
             self.sent.push(c);
         }
         let on = self.r.keyed.is_some() || self.r.data;

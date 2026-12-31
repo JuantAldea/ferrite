@@ -81,6 +81,9 @@ pub enum Kind {
     /// `txtest [MODE [FILTERS] [LEVEL]]`: the transmit test signal for the next PTT key-up (TERM-33).
     TxTest(ferrite_core::txtest::Ask),
     #[cfg(feature = "bench")]
+    /// `ook ...`: a fixed-code remote's frame at every PTT key-up.
+    Ook(ferrite_core::ook::Ask),
+    #[cfg(feature = "bench")]
     /// `bk save ...`: Battery Save's cycle (TERM-41).
     Save(Option<Option<ferrite_core::rxsleep::Cycle>>),
     #[cfg(feature = "bench")]
@@ -206,6 +209,8 @@ impl Job {
             Kind::Mic(pa2) => DebugReq::Mic(pa2),
             #[cfg(feature = "bench")]
             Kind::TxTest(a) => DebugReq::TxTest(a),
+            #[cfg(feature = "bench")]
+            Kind::Ook(a) => DebugReq::Ook(a),
             #[cfg(feature = "bench")]
             Kind::Lcd(l) => DebugReq::Lcd(l),
             #[cfg(feature = "bench")]
@@ -650,6 +655,18 @@ impl Job {
                     0 => put!(out, "  txtest suite running: the lead-in, {} s to the end tone", left_ms.div_ceil(1000)),
                     1..=7 => put!(out, "  txtest suite running: section {} of 7 ({}), {} s to the end tone", section, ferrite_core::txsuite::SECTION_NAMES[section as usize - 1], left_ms.div_ceil(1000)),
                     _ => out.push(b"  txtest suite done: holding 1 kHz until you release PTT"),
+                }
+                self.st = St::Over;
+                Step::Line
+            }
+            #[cfg(feature = "bench")]
+            (Kind::Ook(_), DebugAns::Ook(r)) => {
+                match r.code {
+                    None => out.push(b"  ook: off (PTT transmits as normal)"),
+                    Some(c) => {
+                        let how = if c.how == ferrite_core::ook::How::Pa { "pa" } else { "chip" };
+                        put!(out, "  ook: {} symbols, {} us a frame, keyed by {}, at Low, at every PTT; {} frames sent", c.len(), c.frame_us(), how, r.sent);
+                    }
                 }
                 self.st = St::Over;
                 Step::Line

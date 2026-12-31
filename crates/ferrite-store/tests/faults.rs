@@ -147,6 +147,7 @@ fn populated() -> SimFlash {
     assert!(s.request(Op::Dtmf(3, Some(Dtmf { len: 4, d: [0x12, 0x34, 0, 0, 0, 0, 0, 0] }))));
     assert!(s.request(Op::DtmfName(3, Buf::from(b"Gate"))));
     assert!(s.request(Op::PagerName(2, ferrite_app::pager::PagerName::check(42, b"Gate").ok())));
+    assert!(s.request(Op::Remote(2, Some(ferrite_app::data::Remote { kind: 0, power: 1, packets: 0, name: Buf::from(b"Porch"), switches: 0x155 }))));
     let mut cfg = AprsCfg { f5k: 28_878, beacon: 3, power: 1, ssid: 9, ..AprsCfg::DEFAULT };
     cfg.comment[..3].copy_from_slice(b"Hi!");
     assert!(s.set_aprs_cfg(&cfg));
@@ -173,6 +174,7 @@ struct Snap {
     dtmf: Vec<Option<Dtmf>>,
     dtmf_names: Vec<Buf<10>>,
     pager_names: Vec<Option<(u32, Vec<u8>)>>,
+    remotes: Vec<Option<ferrite_app::data::Remote>>,
     aprs: AprsCfg,
     quick: Vec<Option<Buf<67>>>,
     events: Vec<(u32, bool)>,
@@ -192,6 +194,7 @@ fn snap(s: &Store) -> Snap {
         dtmf: (0..10).map(|i| s.dtmf(i)).collect(),
         dtmf_names: (0..10).map(|i| s.dtmf_name(i)).collect(),
         pager_names: (0..ferrite_app::pager::NAMES).map(|i| s.pager_name(i).map(|n| (n.capcode, n.name.as_bytes().to_vec()))).collect(),
+        remotes: (0..ferrite_app::data::REMOTES).map(|i| s.remote(i)).collect(),
         aprs: s.aprs_cfg(),
         quick: (0..ferrite_app::words::QUICK).map(|i| s.quick(i)).collect(),
         events: (0..s.events()).filter_map(|i| s.event(i)).map(|e| (e.id, e.unread)).collect(),
@@ -268,6 +271,7 @@ fn mixed(got: &Snap, before: &Snap, after: &Snap) -> Option<&'static str> {
         (each(&got.dtmf, &before.dtmf, &after.dtmf), "a DTMF memory"),
         (each(&got.dtmf_names, &before.dtmf_names, &after.dtmf_names), "a DTMF name"),
         (each(&got.pager_names, &before.pager_names, &after.pager_names), "a pager name"),
+        (each(&got.remotes, &before.remotes, &after.remotes), "a remote"),
         (whole(&got.aprs, &before.aprs, &after.aprs) && whole(&got.quick, &before.quick, &after.quick), "the APRS record"),
         (each(&got.events, &before.events, &after.events), "an event"),
         (each(&got.msgs, &before.msgs, &after.msgs), "a message"),
@@ -342,6 +346,10 @@ fn zone_and_preset_changes_with_the_chip_gone() {
     // DEC-24: a pager name set and cleared
     sweep("pager name", true, &|s| s.request(Op::PagerName(2, ferrite_app::pager::PagerName::check(1_234_567, b"Fire").ok())));
     sweep("pager name clear", true, &|s| s.request(Op::PagerName(2, None)));
+    // MENU 0 2 7: a remote changed, one added beside it, one deleted (the pager names share the sector)
+    sweep("remote", true, &|s| s.request(Op::Remote(2, Some(ferrite_app::data::Remote { kind: 0, power: 2, packets: 99, name: Buf::from(b"Yard"), switches: 0x2AA }))));
+    sweep("remote added", true, &|s| s.request(Op::Remote(9, Some(ferrite_app::data::Remote { switches: 1, ..Default::default() }))));
+    sweep("remote clear", true, &|s| s.request(Op::Remote(2, None)));
 }
 
 #[test]

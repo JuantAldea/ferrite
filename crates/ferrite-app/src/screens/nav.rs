@@ -77,6 +77,8 @@ pub enum Dest {
     DtmfDialer,
     /// A15: DTMF memories (MENU 0 8 5 2).
     DtmfMemories,
+    /// Fixed-code remotes (MENU 0 2 7).
+    Remotes,
     /// TONE-21: talk permit (MENU 0 7 5 7; no mock-up).
     Permit,
     /// A16: APRS message compose.
@@ -252,6 +254,7 @@ impl Dest {
             SmartBeacon => ("Smart beacon", "25", "A16c"),
             DtmfDialer => ("DTMF dialer", "17", "A14"),
             DtmfMemories => ("DTMF memories", "17", "A15"),
+            Remotes => ("Remotes", "17", "A15a"),
             Permit => ("Talk permit", "17", "P1"),
             Compose => ("Compose message", "25", "A16"),
             QuickMessages => ("Quick messages", "7", "A16a"),
@@ -356,7 +359,7 @@ impl Dest {
 }
 
 /// Every destination once (groups and lists by one example each), for tests and the screen inventory.
-pub const ALL: [Dest; 76] = {
+pub const ALL: [Dest; 77] = {
     use Dest::*;
     [
         Entry(1), ChannelEdit, Value(Item::Squelch), Tones, Text(super::text::TextFor::Callsign), PositionEntry, SaveChannel, AddRepeater, RangePreset,
@@ -366,13 +369,13 @@ pub const ALL: [Dest; 76] = {
         Browse, Zones, RangePresets, SkipList, Waypoints, WaypointGo, GpsPosition, HfRecent, Quick,
         Advanced, Group(5), Sub(9, 1), Status, About, Calibration, KeyTest, AdvSquelch, SsbConfirm, SsbPatch,
         LinkStatus, WriteProgress, PowerOff, EmptyBattery, Mailbox,
-        Group(1), Sub(4, 2), Value(Item::Power), FinishUpdate, Satellites, AutoReply, Sstv, Acars, AprsTraffic, SmartBeacon, FoxHunt, Map,
+        Group(1), Sub(4, 2), Value(Item::Power), FinishUpdate, Satellites, AutoReply, Sstv, Acars, AprsTraffic, SmartBeacon, FoxHunt, Map, Remotes,
     ]
 };
 
 /// MENU 0 paths that open a screen or a third-level list (manual Appendix A). Every other path
 /// is a plain value, edited in its group's list.
-pub const MENU0: [(&[u8], Dest); 62 + 3 * cfg!(feature = "bt-audio") as usize] = [
+pub const MENU0: [(&[u8], Dest); 63 + 3 * cfg!(feature = "bt-audio") as usize] = [
     (&[1, 7], Dest::Sub(1, 7)),
     (&[1, 4], Dest::RangePresets),
     (&[1, 5], Dest::SkipList),
@@ -380,6 +383,7 @@ pub const MENU0: [(&[u8], Dest); 62 + 3 * cfg!(feature = "bt-audio") as usize] =
     (&[2, 2], Dest::AddRepeater),
     (&[2, 3], Dest::Zones),
     (&[2, 6], Dest::Sub(2, 6)), // BCR-1 (decision 352): FM broadcast's settings; a slot in the band is the receiver
+    (&[2, 7], Dest::Remotes),
     (&[3, 1], Dest::Sub(3, 1)),
     (&[3, 1, 6], Dest::BandScope),
     (&[3, 2], Dest::Counter),
@@ -560,6 +564,7 @@ pub fn enter(dest: Dest, app: &mut App) -> Screen {
         Dest::SmartBeacon => Screen::SmartBeacon(super::smartbeacon::SmartBeacon { row: 0 }),
         Dest::DtmfDialer => Screen::Dtmf(super::dtmf::DtmfPad::dialer()),
         Dest::DtmfMemories => Screen::Dtmf(super::dtmf::DtmfPad::memories()),
+        Dest::Remotes => Screen::Remotes(super::remotes::Remotes::new()),
         Dest::Permit => Screen::Permit(super::permit::Permit { row: 0, col: 0 }),
         Dest::LinkStatus => Screen::Link(Link::new(LinkPage::Status)),
         #[cfg(feature = "bt-audio")]

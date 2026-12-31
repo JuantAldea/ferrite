@@ -231,6 +231,7 @@ const BUDGET: &[(&str, u64)] = &[
     ("A12 Zone editor", 58000),
     ("A13 Location codes", 65000), // KEY-24: the knob moves the row too (51,608 px measured Dec 19, 2026)
     ("A14 DTMF dialer", 10000),
+    ("A15a Remotes", 65000), // as the DTMF memories' list (51,608 px measured Dec 31, 2026)
     ("A15 DTMF memories", 65000), // KEY-24: the knob moves the row too (51,608 px measured Dec 19, 2026)
     // TONE-21: the talk permit editor (a proposed screen; the run's knob turns change a step).
     ("P1 Talk permit", 45000),

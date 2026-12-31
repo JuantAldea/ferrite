@@ -160,6 +160,9 @@ impl Radio {
                             self.fsk = None; // one test signal per key-up: the last armed
                         }
                         self.tx.test = a;
+                        if a.is_some() {
+                            self.ook = Default::default(); // one test signal per key-up: the last armed
+                        }
                         log(b"txtest armed ", a.map_or(0, |a| a.signal as u32 + 1));
                     }
                     Ask::Show => {
@@ -170,6 +173,10 @@ impl Radio {
                 }
                 DebugAns::TxTest(self.tx.test)
             }
+            #[cfg(feature = "tx")]
+            DebugReq::Ook(a) => self.ook_ask(a),
+            #[cfg(not(feature = "tx"))]
+            DebugReq::Ook(_) => DebugAns::Refused("the receive-only build has no transmit: ook needs the tx-bench build"),
             #[cfg(not(feature = "tx"))]
             DebugReq::TxTest(_) => DebugAns::Refused("the receive-only build has no transmit: txtest needs the tx-bench build"),
             DebugReq::Si { cmd, n, reply } => {

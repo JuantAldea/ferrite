@@ -142,7 +142,9 @@ fn bench_is_a_feature() {
         assert!(core.contains(m) && before.trim_end().ends_with("#[cfg(feature = \"bench\")]"), "{m} only in a bench build");
     }
     let hal = code(&root().join("firmware/src/hal/mod.rs"));
-    assert!(hal.contains("#[cfg(all(feature = \"tx\", feature = \"bench\"))]\npub mod edge;"), "TMR5's bit clock only in a tx bench build");
+    assert!(hal.contains("#[cfg(feature = \"tx\")]\npub mod edge;"), "TMR5's timer (a remote's code, MENU 0 2 7) only in a build that transmits");
+    let radio = code(&root().join("firmware/src/tasks/radio/mod.rs"));
+    assert!(radio.contains("#[cfg(all(feature = \"tx\", feature = \"bench\"))]\npub mod afskbk;"), "afsk-bk's bit clock only in a tx bench build");
 }
 
 /// GOAL-2: the receive-only firmware builds (and the transmit one too). Slow (two firmware builds, a minute or

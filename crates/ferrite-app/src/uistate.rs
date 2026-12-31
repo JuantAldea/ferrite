@@ -1769,6 +1769,7 @@ pub fn id(s: Screen) -> &'static str {
         Screen::AutoReply(_) => "AutoReply",
         Screen::SmartBeacon(_) => "SmartBeacon",
         Screen::Dtmf(_) => "Dtmf",
+        Screen::Remotes(_) => "Remotes",
         Screen::Sat(s) => screens::sat::page_id(&s),
     }
 }

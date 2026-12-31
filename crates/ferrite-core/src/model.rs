@@ -148,6 +148,10 @@ pub const CABLE_KEYS: bool = MODEL.id == 2;
 /// on is a steady pin (no edges), so the light is full or dark, and 0 7 4 2 (Brightness) is greyed.
 pub const NO_DIMMING: bool = MODEL.id == 2;
 
+/// No Remotes (0 2 7): their carrier is switched by the RT-950 Pro's chip and its timing measured there; nothing has
+/// tried it on the RM-08, so its row is greyed.
+pub const NO_REMOTES: bool = MODEL.id == 2;
+
 /// No keypad light (DISP-22): the RM-08 has none (`board::HAS_KEYPAD_LIGHT`), so 0 7 4 5 is greyed.
 pub const NO_KEYPAD_LIGHT: bool = MODEL.id == 2;
 

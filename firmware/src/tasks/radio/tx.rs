@@ -212,7 +212,7 @@ impl Radio {
             self.test_audio_off(); // TERM-33: the test signal ends at the release, before the unkey's steps
             let cfg = self.tx_cfg();
             self.release_run(&cfg, now).await;
-            if self.tx.data.is_some() && self.aprs_slots & 1 << slot != 0 {
+            if self.tx.data.is_some() && !self.ook.remote() && self.aprs_slots & 1 << slot != 0 {
                 self.watcher.after_tx(now_ms() as u32); // APRS-21.4: listen for its digipeat or ack
             }
             // TONE-8.1: its end tone plays on the speaker after the next tick has the receivers back (the main loop)
@@ -220,6 +220,11 @@ impl Radio {
             self.unkeyed();
             return;
         }
+        // A remote's code (MENU 0 2 7), or a bench test's for PTT to send (`ook`): a data key-up at its own
+        // level, whatever the slot's. The remote's is on its own frequency, so the slot's settings neither refuse nor shape it.
+        let ook = if data.is_none() { self.ook_armed() } else { None };
+        let data = data.or(ook);
+        let remote = self.ook.remote();
         self.tx.end_heard.key_up(); // TONE-8.1: nothing from an earlier transmission plays after this one
         self.fresh_cal();
         let Some((f, region, extend, confirmed)) = self.tx.plan.take() else {
@@ -229,7 +234,7 @@ impl Radio {
             return self.refuse(slot, Refusal::PttAtBoot);
         }
         let s = slot as usize % 4;
-        let home = slot < SLOTS as u8;
+        let home = slot < SLOTS as u8 && !remote;
         let rx = if home { self.slots[s].freq } else { f };
         // TERM-33: a PTT key-up with a test armed goes out as a data key-up (REG_7D 0x34, the audio stage after the
         // PA ramp, no end tone or ID) at the slot's power, still a person's (the emergency prompt holds); the
@@ -247,14 +252,14 @@ impl Radio {
         let testing = false; // TERM-38: `txtest` is a bench build's
         // TX audit F11: the UI's refusals made again here from the Radio task's own state. HF mode: AM on chip 1
         // is receive only; the SI4732's frequencies and modes (HF-24) and HF mode already left refuse.
-        let hf = if home { None } else { Some(self.hf) };
+        let hf = if home || remote { None } else { Some(self.hf) };
         let mut req = Req {
             tx: f,
             rx,
             kind: if data.is_some() || testing { TxKind::Data } else { TxKind::Voice },
             person: data.is_none(),
             confirmed, // only the emergency prompt's second PTT (TX-3, TX-35)
-            am: if home { self.slots[s].am } else { self.hf.is_some_and(|h| h.mode == 2) },
+            am: if home { self.slots[s].am } else { !remote && self.hf.is_some_and(|h| h.mode == 2) },
             rx_only: home && self.slots[s].rx_only,
             busy: home && self.slots[s].busy && self.live.slots[s].carrier, // SQL-13.1: a carrier, not level 0 or monitor
             hf_si: hf.is_some_and(|h| h.is_none_or(|h| h.si)),
@@ -306,9 +311,9 @@ impl Radio {
         }
         self.tuned[n as usize] = Some((slot, f)); // not the receive frequency: retuned after the unkey
         self.ldo_on(n);
-        let tone = self.tx.tone[s];
+        let tone = if remote { 0 } else { self.tx.tone[s] };
         // The keyed slot's bandwidth (HF mode's NFM is its mode 1).
-        let narrow = if slot < SLOTS as u8 { self.slots[s].narrow } else { self.hf.is_some_and(|h| h.mode == 1) };
+        let narrow = if remote { false } else if slot < SLOTS as u8 { self.slots[s].narrow } else { self.hf.is_some_and(|h| h.mode == 1) };
         self.tx_take(n);
         let setup = self.tx_chip_setup(f, narrow, tone, data.is_some() || testing);
         radio_chip::tx_setup(self.chip(n), &setup);
@@ -385,12 +390,16 @@ impl Radio {
         if fsk {
             self.fsk_key_up(n);
         }
+        if ook.is_some() {
+            self.ook_key_up(n);
+        }
     }
 
     /// TERM-33: the test signal stopped (the DSP task puts DAC1 to mid-scale and PC12 low; `afsk-bk`'s timer
     /// stops and the tones go off); TERM-34: the suite ended and the registers it changed put back.
     /// Nothing in a user build (TERM-38).
     fn test_audio_off(&mut self) {
+        self.ook_stop();
         #[cfg(feature = "bench")]
         {
             self.suite_stop();
@@ -440,19 +449,26 @@ impl Radio {
         let mut st = Steps::default();
         let cfg = self.tx_cfg();
         if let Some(e) = self.tx.seq.tick(&cfg, batt, &mut self.path, now, &mut st) {
-            self.run(&st).await;
-            if matches!(e, txseq::Event::PreAlert | txseq::Event::HotSoon) {
-                self.tx_warn().await; // TX-30.6, TX-38.1
-            } else {
-                log(b"tx unkeyed by the sequencer ", e as u32);
-                self.unkeyed();
-                self.live.tx.refusals = self.live.tx.refusals.wrapping_add(1); // TX-50
-                self.live.tx.refused = Some(match e {
-                    txseq::Event::Hot => Refusal::Hot,
-                    txseq::Event::Battery => Refusal::Battery,
-                    _ => Refusal::ReleasePtt,
-                });
-            }
+            self.tx_event(e, &st).await;
+        }
+        #[cfg(feature = "bench")]
+        self.ook_run().await; // once, when this key-up sends a code (a remote's is out by now)
+    }
+
+    /// What the sequencer's tick came to while keyed: a warning, or its unkey (`st`) and why.
+    pub(super) async fn tx_event(&mut self, e: txseq::Event, st: &Steps) {
+        self.run(st).await;
+        if matches!(e, txseq::Event::PreAlert | txseq::Event::HotSoon) {
+            self.tx_warn().await; // TX-30.6, TX-38.1
+        } else {
+            log(b"tx unkeyed by the sequencer ", e as u32);
+            self.unkeyed();
+            self.live.tx.refusals = self.live.tx.refusals.wrapping_add(1); // TX-50
+            self.live.tx.refused = Some(match e {
+                txseq::Event::Hot => Refusal::Hot,
+                txseq::Event::Battery => Refusal::Battery,
+                _ => Refusal::ReleasePtt,
+            });
         }
     }
 

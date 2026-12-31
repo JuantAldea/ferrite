@@ -127,6 +127,7 @@ pub mod qgrid;
 pub mod qmenu;
 pub mod quick;
 pub mod recall;
+pub mod remotes;
 pub mod save;
 pub mod samecodes;
 pub mod autoreply;
@@ -239,6 +240,8 @@ pub enum Screen {
     /// APRS-24.2: SmartBeaconing (MENU 0 5 6 6).
     SmartBeacon(smartbeacon::SmartBeacon),
     Dtmf(dtmf::DtmfPad),
+    /// Fixed-code remotes (MENU 0 2 7).
+    Remotes(remotes::Remotes),
     /// TONE-21: talk permit (MENU 0 7 5 7).
     Permit(permit::Permit),
     /// Satellite mode (chapter 28a): the pass list, pass page and pointing page.
@@ -312,6 +315,7 @@ macro_rules! each {
             Screen::AutoReply($s) => $e,
             Screen::SmartBeacon($s) => $e,
             Screen::Dtmf($s) => $e,
+            Screen::Remotes($s) => $e,
             Screen::Permit($s) => $e,
             Screen::Sat($s) => $e,
             Screen::Sstv($s) => $e,

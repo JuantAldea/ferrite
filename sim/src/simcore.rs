@@ -651,6 +651,7 @@ impl SimCore {
             while let Some(w) = app.pop_write() {
                 store.apply(w);
             }
+            radio.code_on = app.code_on();
             radio.step(now as f32 / 1000.0, app.active());
             if let Some(t) = &self.twin {
                 t.live(&mut radio.live);

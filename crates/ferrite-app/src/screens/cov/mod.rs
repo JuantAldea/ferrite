@@ -48,6 +48,7 @@ mod opts;
 mod pin;
 mod posentry;
 mod probe;
+mod remotes;
 mod samecodes;
 mod autoreply;
 mod smartbeacon;

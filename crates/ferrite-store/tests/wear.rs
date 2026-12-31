@@ -197,6 +197,9 @@ fn console_writes_the_lists() {
         // DEC-24, LINK-75: the pager names likewise
         assert!(s.request(Op::PagerName(i, ferrite_app::pager::PagerName::check(1000 + i as u32, b"Pager").ok())));
     }
+    for i in 0..ferrite_app::data::REMOTES {
+        assert!(s.request(Op::Remote(i, Some(ferrite_app::data::Remote { switches: i as u32, ..Default::default() }))));
+    }
     assert_eq!(s.nor().erases, before, "added to blank flash: programmed only");
     assert_eq!(s.pager_name_of(1015).map(|n| n.as_bytes().to_vec()), Some(b"Pager".to_vec()));
     assert_eq!((s.waypoints(), s.waypoint(0), s.waypoint(255)), (256, Some(wp(255)), Some(wp(0))));

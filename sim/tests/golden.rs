@@ -182,6 +182,26 @@ fn setup_pages_match_their_goldens() {
     assert!(failures.is_empty(), "{} of {pages} setup pages changed:\n{}", failures.len(), failures.join("\n"));
 }
 
+/// A remote's own pages (MENU 0 2 7, the sample's remote): ready to send, and its switches. The jump list reaches
+/// only the list.
+#[test]
+fn remote_pages_match_their_goldens() {
+    if ferrite_core::model::NO_REMOTES {
+        return;
+    }
+    let mut r = Radio::new();
+    // an empty place opens on its switches; OK keeps them
+    r.menu("0 2 7 1").wait(500).expect_screen("Switches");
+    let mut failures: Vec<String> = check("remote-switches", &r.sim.screen_rgb()).into_iter().collect();
+    r.press(common::key("OK")).wait(500).expect_screen("Remote");
+    failures.extend(check("remote-send", &r.sim.screen_rgb()));
+    r.press(common::key("*")).wait(500);
+    failures.extend(check("remote-packets", &r.sim.screen_rgb()));
+    r.press(common::key("0")).press(common::key("OK")).wait(500).down(common::key("PTT")).wait(500);
+    failures.extend(check("remote-sending", &r.sim.screen_rgb()));
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// Every screen as reviewed, pixel for pixel: the goldens hold the approved look, so a change to the fonts and
 /// sizes (DISP-6), the corners (DISP-19) or the centring of text in boxes (DISP-20) fails here until it is
 /// reviewed and blessed.

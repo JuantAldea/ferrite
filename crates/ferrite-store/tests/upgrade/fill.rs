@@ -399,6 +399,12 @@ pub fn fill() -> SimFlash {
         assert!(s.request(Op::PagerName(i, ferrite_app::pager::PagerName::check(2_000_000 + i as u32, format!("Pager nam {i:02}").as_bytes()).ok())));
     }
     //@}
+    //@{ Remote\(u8
+    for i in 0..ferrite_app::data::REMOTES {
+        let name = Buf::from(format!("Remote {i:02}").as_bytes());
+        assert!(s.request(Op::Remote(i, Some(ferrite_app::data::Remote { kind: 0, power: i % 3, packets: i * 11, name, switches: 0x155 + i as u32 }))));
+    }
+    //@}
     //@{ AcarsOwn\(
     let mut own = [0; ferrite_app::acars::OWN];
     for (i, f) in own.iter_mut().enumerate() {
@@ -685,6 +691,13 @@ pub fn read(s: &Store) -> (Out, App) {
     for i in 0..ferrite_app::pager::NAMES {
         let Some(n) = s.pager_name(i) else { continue };
         o.row(i, obj! { "capcode": n.capcode, "name": t(n.name.as_bytes()) });
+    }
+    //@}
+    //@{ Remote\(u8
+    o.group("remotes");
+    for i in 0..ferrite_app::data::REMOTES {
+        let Some(r) = s.remote(i) else { continue };
+        o.row(i, obj! { "kind": r.kind, "power": r.power, "name": t(r.name.as_bytes()), "switches": r.switches });
     }
     //@}
     //@{ AcarsOwn\(
