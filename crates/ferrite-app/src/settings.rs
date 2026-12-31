@@ -308,7 +308,7 @@ pub struct Settings {
     pub show_hidden: bool,
     /// 0 9 3 2: channel-only mode (PIN-5): no V/M, MENU 0 or editing; hold # leaves it.
     pub chan_only: bool,
-    /// Cable log (0 9 9 4, TERM-28): the plain log on the cable in the normal build, until a byte arrives. Its
+    /// Cable log (0 9 9 5, TERM-28): the plain log on the cable in the normal build, until a byte arrives. Its
     /// bit was Follow's (0 1 7 2 then, dropped in decision 81), so the saved flag bits after it keep their places.
     pub cable_log: bool,
     /// 0 5 5 4: APRS beacons send the fixed position even with a GPS fix (APRS-31; the bit was Follow return's,

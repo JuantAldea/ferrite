@@ -89,7 +89,8 @@ fn populated() -> &'static SimFlash {
         assert!(s.request(Op::DtmfName(3, Buf::from(b"Gate"))));
         let mut cfg = AprsCfg { f5k: 28_878, beacon: 3, power: 1, ssid: 9, ..AprsCfg::DEFAULT };
         cfg.comment[..3].copy_from_slice(b"Hi!");
-        assert!(s.set_aprs_cfg(&cfg));
+        assert!(s.set_aprs_cfg(&cfg) && s.set_crystal_trim(-18));
+        assert!(block(s.run(ferrite_store::store::Job::TrimSave)));
         assert!(s.request(Op::Quick(1, Some(Buf::from(b"QRT")))));
         while let Some(j) = s.next_job() {
             block(s.run(j));
@@ -133,7 +134,7 @@ fn snap(s: &Store) -> String {
     for i in 0..10 {
         o += &format!("dtmf {i} {:?} {:?}\n", s.dtmf(i), s.dtmf_name(i));
     }
-    o += &format!("aprs {:?}\n", s.aprs_cfg());
+    o += &format!("aprs {:?}\ncrystal trim {}\n", s.aprs_cfg(), s.crystal_trim());
     for i in 0..ferrite_app::words::QUICK {
         o += &format!("quick {i} {:?}\n", s.quick(i));
     }
@@ -342,6 +343,7 @@ fn run(input: &[u8]) {
         let mut a = app();
         let _ = s.restore(&mut a);
         aprs_in_range(&s.aprs_cfg());
+        assert!(s.crystal_trim().abs() <= ferrite_core::xtrim::MAX);
     }
     drain(&s);
     // the same chip mounted again reads the same

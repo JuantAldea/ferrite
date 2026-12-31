@@ -57,6 +57,7 @@ struct Heard {
     sat: bool,
     xb: bool,
     acars: bool,
+    clock: bool,
     aprs: u8,
     low_power: bool,
     freq: [Freq10; 3],
@@ -65,7 +66,7 @@ struct Heard {
 
 impl Heard {
     fn new() -> Heard {
-        Heard { keyed: None, data: false, scan: 0, monitor: 0, mute: 0, off: 0, active: 0, watch: 0b011, pause: 0, fm: false, sweep: false, tone: false, counter: false, hf: false, sat: false, xb: false, acars: false, aprs: 0, low_power: false, freq: [0; 3], par: [[None; 32]; 3] }
+        Heard { keyed: None, data: false, scan: 0, monitor: 0, mute: 0, off: 0, active: 0, watch: 0b011, pause: 0, fm: false, sweep: false, tone: false, counter: false, hf: false, sat: false, xb: false, acars: false, clock: false, aprs: 0, low_power: false, freq: [0; 3], par: [[None; 32]; 3] }
     }
     fn take(&mut self, c: &RadioCmd) {
         let bit = |m: u8, s: u8, on: bool| m & !(1 << s) | (on as u8) << s;
@@ -89,6 +90,7 @@ impl Heard {
             RadioCmd::SatRx(f) => self.sat = f != 0,
             RadioCmd::Crossband(x) => self.xb = x.is_some(),
             RadioCmd::AcarsRx(f) => self.acars = f != 0,
+            RadioCmd::Clock(job) => self.clock = job != ferrite_core::tetra::Job::Off,
             RadioCmd::AprsSlot(s) => self.aprs = s,
             RadioCmd::LowPower(on) => self.low_power = on,
             RadioCmd::TuneSlot { slot, freq } => {
@@ -482,8 +484,8 @@ impl Rig {
         want(r.aprs == (a.aprs_c() as u8) << 2, format!("APRS slot {:03b}, the App's {}", r.aprs, a.aprs_c()));
         use crate::screens::activity::Mode;
         let m = a.radio.mode;
-        let modes = [r.sweep, r.tone, r.counter, r.hf, r.sat, r.xb, r.acars];
-        let wants = [matches!(m, Mode::Scope | Mode::Strip), m == Mode::Tone, m == Mode::Counter, m == Mode::Hf, m == Mode::Sat, m == Mode::Xb, m == Mode::Acars && a.radio.acars_sent != 0];
+        let modes = [r.sweep, r.tone, r.counter, r.hf, r.sat, r.xb, r.acars, r.clock];
+        let wants = [matches!(m, Mode::Scope | Mode::Strip), m == Mode::Tone, m == Mode::Counter, m == Mode::Hf, m == Mode::Sat, m == Mode::Xb, m == Mode::Acars && a.radio.acars_sent != 0, m == Mode::Clock];
         want(modes == wants, format!("modes {modes:?}, the App's {m:?}"));
         for s in 0..3u8 {
             // (a reversed slot listens where its shift puts it: `reverse_never_listens_where_no_chip_receives`)

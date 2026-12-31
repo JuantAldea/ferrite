@@ -4,6 +4,7 @@
 
 pub mod face;
 pub mod fake;
+pub mod fakeclock;
 pub mod fakegps;
 pub mod parts;
 pub mod simcore;

@@ -57,6 +57,7 @@ pub mod chedit;
 #[cfg(not(target_os = "none"))]
 pub mod coming;
 pub mod confirm;
+pub mod crystal;
 pub mod dtmf;
 pub mod edit;
 pub mod entry;
@@ -238,6 +239,8 @@ pub enum Screen {
     AutoReply(autoreply::AutoReply),
     /// APRS-24.2: SmartBeaconing (MENU 0 5 6 6).
     SmartBeacon(smartbeacon::SmartBeacon),
+    /// CAL-17: the user's crystal trim (MENU 0 9 9 4).
+    Crystal(crystal::Crystal),
     Dtmf(dtmf::DtmfPad),
     /// TONE-21: talk permit (MENU 0 7 5 7).
     Permit(permit::Permit),
@@ -311,6 +314,7 @@ macro_rules! each {
             Screen::SameCodes($s) => $e,
             Screen::AutoReply($s) => $e,
             Screen::SmartBeacon($s) => $e,
+            Screen::Crystal($s) => $e,
             Screen::Dtmf($s) => $e,
             Screen::Permit($s) => $e,
             Screen::Sat($s) => $e,

@@ -614,7 +614,7 @@ pub async fn task() {
         // UPD-16: another layout's data, left alone for Console (the App shows D25 from its first tick)
         (false, ferrite_store::store::Mounted::Update(_)) => b"store: another layout's data: finish the update in Ferrite Console",
     });
-    // TERM-28: after the boot report the normal build logs only with Cable log on (0 9 9 4); the bring-up build
+    // TERM-28: after the boot report the normal build logs only with Cable log on (0 9 9 5); the bring-up build
     // always. Either way the first byte from the PC ends it.
     let mut cable_log = cfg!(feature = "bringup") || set.cable_log;
     if !cable_log {
@@ -1495,7 +1495,7 @@ pub async fn task() {
         // SQL-18.3: who decides the squelch (0 9 5), for the Radio task's tick.
         ferrite_core::softsq::set_chip_decides(!app.settings().sq_soft);
         ferrite_core::watch::set_aprs_first(app.settings().aprs_share == 0); // WATCH-17.3
-        // Cable log turned on or off in the menu (0 9 9 4; the bring-up build ignores it: always on).
+        // Cable log turned on or off in the menu (0 9 9 5; the bring-up build ignores it: always on).
         if !cfg!(feature = "bringup") && app.settings().cable_log != cable_log {
             cable_log = app.settings().cable_log;
             bringup::ON.store(cable_log, Relaxed);

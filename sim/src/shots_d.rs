@@ -5,6 +5,7 @@
 use ferrite_sim::fake;
 use ferrite_app::screens::alert::AlertInfo;
 use ferrite_app::screens::nav::Dest;
+use ferrite_app::data::Data;
 use ferrite_app::App;
 use ferrite_core::keys::Key;
 use ferrite_core::msg::Device;
@@ -17,11 +18,20 @@ struct Shot {
     t: u32,
     scale: u32,
     fb: FrameBuffer,
+    /// The crystal trim kept from one step's store to the next.
+    trim: i16,
 }
 
 impl Shot {
-    fn run(&mut self, ms: u32) {
+    /// A store of its own for each step, with the crystal trim as it was set (or the App would take the store's 0 again).
+    fn store(&self) -> ferrite_app::sample::Sample {
         let store = fake::store();
+        store.set_crystal_trim(self.trim);
+        store
+    }
+
+    fn run(&mut self, ms: u32) {
+        let store = self.store();
         let end = self.t + ms;
         while self.t <= end {
             while let Some(c) = self.app.pop_cmd() {
@@ -32,14 +42,16 @@ impl Shot {
             self.app.render(&mut self.fb, &self.radio.live, &self.dev, &store);
             self.t += 20;
         }
+        self.trim = store.crystal_trim();
     }
 
     fn press(&mut self, key: Key, hold: u32) {
-        let store = fake::store();
+        let store = self.store();
         self.app.key_down(key, self.t, &store);
         self.t += hold;
         self.app.tick(self.t, &self.radio.live, &store);
         self.app.key_up(key, self.t, &store);
+        self.trim = store.crystal_trim();
         self.run(40);
     }
 
@@ -85,7 +97,7 @@ pub fn run(scale: u32) {
     app.settings_mut().backlight = 0; // shots: the screen never goes dark (lights tested in ferrite-app)
     let mut radio = fake::FakeRadio::new();
     fake::sample(&mut app, &store, &mut radio);
-    let mut s = Shot { app, dev, radio, t: 0, scale, fb: FrameBuffer::new() };
+    let mut s = Shot { app, dev, radio, t: 0, scale, fb: FrameBuffer::new(), trim: 0 };
     s.run(500);
 
     // Setup, from the first-boot hook (BOOT-12), with the mock-ups' answers: from nothing set.
@@ -247,6 +259,25 @@ pub fn run(scale: u32) {
     s.run(100);
     s.save("alert");
     s.press(Key::Exit, 80); // the alert dismissed
+    s.home();
+
+    // D8a: the crystal trim, set for a clock 1.8 ppm fast.
+    s.menu0(&[9, 9, 4]);
+    s.app.knob(-18, s.t, &store);
+    s.save("crystal-trim");
+    // its check: the stations half way through a round, then the result
+    s.press(Key::Hash, 80);
+    s.press(Key::Menu, 80);
+    s.run(68_000);
+    s.save("crystal-check");
+    s.run(70_000);
+    s.save("crystal-check-done");
+    // the trim set, and the same stations again
+    s.press(Key::Menu, 80);
+    s.run(30_000);
+    s.save("crystal-again");
+    s.run(40_000);
+    s.save("crystal-again-done");
     s.home();
 
     // DEC-25.1: a repeater's CW ID on the active slot's card, and the longest text on a small card (B's).

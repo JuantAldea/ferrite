@@ -428,8 +428,8 @@ fn keyed_remote_mode(app: &App, live: &LiveAll, l: &mut Line) {
     }
     kn(l, "remote", app.remote_keyed() as u32);
     use screens::activity::Mode;
-    const _: () = assert!(Mode::Acars as usize == 9);
-    kw(l, " mode=", "off scope strip tone counter fm hf xb sat acars", app.radio.mode as usize);
+    const _: () = assert!(Mode::Clock as usize == 10);
+    kw(l, " mode=", "off scope strip tone counter fm hf xb sat acars clock", app.radio.mode as usize);
 }
 
 /// The compact status (LINK-19, `UI` what=2; the terminal's `ui status`): one short line for a slow link
@@ -900,6 +900,32 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 kq(l, "bar", range(st.bar_scale(fx.col_ms()), b",").as_bytes());
                 kq(l, "scale", range(st.scale(), b",").as_bytes());
                 kn(l, "length", fx.secs() as u32);
+            }
+        }
+        Screen::Crystal(c) => {
+            // the trim in ppm, and as the Radio task has it; on the check's page what it says, and its stations
+            if let Some(l) = d.ln() {
+                l.push(b"crystal");
+                kq(l, "ppm", super::screens::crystal::text(app.trim.tenths).as_bytes());
+                let _ = uwrite!(l, " units={}", ferrite_core::xtrim::units(app.trim.tenths));
+            }
+            use super::screens::crystal::check;
+            let shown = &app.check.shown;
+            if let Some(l) = c.check.then(|| d.ln()).flatten() {
+                let (head, good) = check::head(&app.check);
+                l.push(b"check");
+                kns(l, "on percent good", &[app.check.running() as u32, shown.percent as u32, good as u32]);
+                kq(l, "head", head.as_bytes());
+                kq(l, "line", check::under(app).as_bytes());
+            }
+            for s in shown.lines().iter().filter(|_| c.check) {
+                if let Some(l) = d.ln() {
+                    l.push(b"station freq=");
+                    mhz(l, s.f);
+                    let _ = uwrite!(l, " dbm={}", s.dbm);
+                    kq(l, "state", check::word(s.state).0);
+                    kq(l, "ppm", check::signed(s.error).as_bytes());
+                }
             }
         }
         Screen::Probe(c) => {
@@ -1768,6 +1794,7 @@ pub fn id(s: Screen) -> &'static str {
         Screen::SameCodes(_) => "SameCodes",
         Screen::AutoReply(_) => "AutoReply",
         Screen::SmartBeacon(_) => "SmartBeacon",
+        Screen::Crystal(_) => "Crystal",
         Screen::Dtmf(_) => "Dtmf",
         Screen::Sat(s) => screens::sat::page_id(&s),
     }

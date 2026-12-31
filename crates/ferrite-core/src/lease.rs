@@ -5,6 +5,7 @@
 //! stuck out of receive.
 
 use crate::msg::{BroadcastCmd, RadioCmd};
+use crate::tetra::Job;
 
 /// The UI renews at least this often while a mode runs.
 pub const RENEW_MS: u32 = 500;
@@ -24,9 +25,11 @@ pub enum Held {
     Sat,
     /// ACARS (ACARS-11).
     Acars,
+    /// The clock measured (0 9 9 4).
+    Clock,
 }
 
-const HELD: [Held; 8] = [Held::Scope, Held::Counter, Held::Broadcast, Held::Hf, Held::Crossband, Held::ToneSearch, Held::Sat, Held::Acars];
+const HELD: [Held; 9] = [Held::Scope, Held::Counter, Held::Broadcast, Held::Hf, Held::Crossband, Held::ToneSearch, Held::Sat, Held::Acars, Held::Clock];
 
 impl Held {
     /// The command that stops it, as the UI would send it.
@@ -40,6 +43,7 @@ impl Held {
             Held::ToneSearch => RadioCmd::ToneSearch { slot: 0, on: false },
             Held::Sat => RadioCmd::SatRx(0),
             Held::Acars => RadioCmd::AcarsRx(0),
+            Held::Clock => RadioCmd::Clock(Job::Off),
         }
     }
 }
@@ -48,7 +52,7 @@ impl Held {
 /// decision 115), so two can be held at once; one renewal covers both.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Lease {
-    held: u8,
+    held: u16,
     at: u32,
 }
 
@@ -92,6 +96,8 @@ impl Lease {
             RadioCmd::SatRx(_) => self.start(Held::Sat, now),
             RadioCmd::AcarsRx(0) => self.stop(Held::Acars),
             RadioCmd::AcarsRx(_) => self.start(Held::Acars, now),
+            RadioCmd::Clock(Job::Off) => self.stop(Held::Clock),
+            RadioCmd::Clock(_) => self.start(Held::Clock, now),
             // The input task's, not the UI's: no sign the UI is running.
             RadioCmd::Accessory(_) => {}
             _ => self.renew(now),
@@ -216,7 +222,11 @@ mod tests {
             RadioCmd::Hf { freq: 1, mode: 0, on: true },
             RadioCmd::Crossband(Some(XbCfg::DEFAULT)),
             RadioCmd::ToneSearch { slot: 0, on: true },
+            RadioCmd::SatRx(crate::msg::SAT_IDLE),
+            RadioCmd::AcarsRx(13_155_000),
+            RadioCmd::Clock(Job::Measure),
         ];
+        assert_eq!(starts.len(), HELD.len());
         for (h, c) in HELD.into_iter().zip(starts) {
             let mut l = Lease::new();
             l.note(&c, 50);

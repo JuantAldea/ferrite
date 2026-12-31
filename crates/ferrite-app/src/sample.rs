@@ -221,6 +221,8 @@ pub struct Sample {
     dtmf_names: [Cell<Buf<10>>; DTMF_MEMS as usize],
     /// ACARS-3.2: your own ACARS frequencies (none in the sample).
     acars_own: Cell<[Freq10; crate::acars::OWN]>,
+    /// CAL-17: the user's crystal trim (none in the sample).
+    trim: Cell<i16>,
     /// DEC-24: the pager names (none in the sample).
     pager_names: [Cell<Option<crate::pager::PagerName>>; crate::pager::NAMES as usize],
     events_read: Cell<u32>,
@@ -333,6 +335,7 @@ impl Sample {
             dtmf: core::array::from_fn(|i| Cell::new([Dtmf::parse(b"*79"), Dtmf::parse(b"12345#")].get(i).copied().flatten())),
             dtmf_names: core::array::from_fn(|i| Cell::new(Buf::from(if i == 0 { &b"Link on"[..] } else { b"" }))),
             acars_own: Cell::new([0; crate::acars::OWN]),
+            trim: Cell::new(0),
             pager_names: core::array::from_fn(|_| Cell::new(None)),
             events_read: Cell::new(0),
             logged: Cell::new(0),
@@ -938,6 +941,13 @@ impl Data for Sample {
     fn acars_own(&self) -> [Freq10; crate::acars::OWN] {
         self.acars_own.get()
     }
+    fn crystal_trim(&self) -> i16 {
+        self.trim.get()
+    }
+    fn set_crystal_trim(&self, tenths: i16) -> bool {
+        self.trim.set(tenths);
+        self.bump()
+    }
     fn pager_name(&self, i: u8) -> Option<crate::pager::PagerName> {
         self.pager_names.get(i as usize).and_then(|c| c.get())
     }
@@ -1256,6 +1266,7 @@ impl Data for Sample {
                 self.presets.iter().for_each(|p| p.set(None));
                 self.dtmf.iter().for_each(|d| d.set(None));
                 self.dtmf_names.iter().for_each(|d| d.set(Buf::new()));
+                self.trim.set(0);
                 self.events_cleared.set(true);
                 self.heard_cleared.set(true);
                 self.msgs_gone.set(true);

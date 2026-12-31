@@ -173,7 +173,7 @@ fn pad(mut v: u32, out: &mut [u8]) {
 }
 
 /// "436.805" (3 decimals) or "437.8042" (4).
-fn mhz(f: Freq10, four: bool, b: &mut Buf<12>) {
+pub(super) fn mhz(f: Freq10, four: bool, b: &mut Buf<12>) {
     let (m, r) = (f / 100_000, f % 100_000);
     let (m, r, n) = if four {
         (m, r / 10, 4)

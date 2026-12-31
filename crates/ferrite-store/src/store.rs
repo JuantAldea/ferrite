@@ -120,6 +120,8 @@ pub enum Job {
     DeleteContact(Buf<10>),
     /// The APRS settings (kept in RAM since their last change) and the quick messages.
     AprsSave,
+    /// CAL-17: the user's crystal trim (kept in RAM since its last change).
+    TrimSave,
     /// CHAN-36: the zone records whose channel count changed get it written.
     Counts,
     /// LINK-60 (decision 333): a raw write of the data range, Console's.
@@ -256,6 +258,9 @@ pub struct FlashStore<N: Nor, D: Data> {
     /// The APRS settings, and when they last changed while not yet written (saved like the settings).
     aprs: Cell<AprsCfg>,
     aprs_changed: Cell<Option<u32>>,
+    /// CAL-17: the user's crystal trim (tenths of a ppm), and when it last changed while not yet written.
+    trim: Cell<i16>,
+    trim_changed: Cell<Option<u32>>,
     /// The message being written (APRS-7): RAM only, as it changes with every key.
     draft: Cell<Draft>,
     /// The store's clock: seconds at uptime 0, and the uptime the UI last gave.
@@ -339,6 +344,8 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 contacts: Contacts::new(CONTACTS.start),
                 aprs: Cell::new(AprsCfg::DEFAULT),
                 aprs_changed: Cell::new(None),
+                trim: Cell::new(0),
+                trim_changed: Cell::new(None),
                 draft: Cell::new(Draft::default()),
                 time0: Cell::new(TIME0),
                 now_ms: Cell::new(0),
@@ -434,6 +441,11 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         let t = [self.events.newest_time(&self.f), self.msgs.newest_time(&self.f), self.heard.newest_time(&self.f)].into_iter().flatten().max();
         self.time0.set(t.map_or(TIME0, |t| t.saturating_add(1)).max(TIME0));
         self.boot0.set(self.time0.get());
+        {
+            let mut b = [0xFFu8; TRIM_LEN];
+            self.f.raw_read(TRIM_ADDR, &mut b)?;
+            self.trim.set(trim_decode(&b)); // CAL-17
+        }
         if let Some(c) = settings::latest_of(&self.f, APRS_COPIES, APRS_PAYLOAD)? {
             let mut b = [0u8; 4];
             self.f.raw_read(c.at, &mut b)?;
@@ -1011,6 +1023,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             | Job::Contact(_)
             | Job::DeleteContact(_) => self.ring_job(job),
             Job::AprsSave => self.aprs_save(None).is_ok(),
+            Job::TrimSave => self.put_rec(TRIM_ADDR, &trim_encode(self.trim.get())).is_ok(),
             Job::Counts => self.write_counts().is_ok(),
             Job::Data(_) | Job::DataBegin(_) => false, // above
             Job::Pic(w) => {
@@ -1200,6 +1213,9 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         if self.aprs_changed.get().is_some_and(|t| now.wrapping_sub(t) >= SAVE_DELAY_MS) && self.ok() && self.submit(Job::AprsSave) {
             self.aprs_changed.set(None);
         }
+        if self.trim_changed.get().is_some_and(|t| now.wrapping_sub(t) >= SAVE_DELAY_MS) && self.ok() && self.submit(Job::TrimSave) {
+            self.trim_changed.set(None);
+        }
         self.sat_prefs_due(Some(now));
         if self.checked_at.get().is_none_or(|t| now.wrapping_sub(t) >= SAVE_CHECK_MS) {
             self.checked_at.set(Some(now));
@@ -1225,6 +1241,9 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         }
         if self.aprs_changed.get().is_some() && self.ok() && self.submit(Job::AprsSave) {
             self.aprs_changed.set(None);
+        }
+        if self.trim_changed.get().is_some() && self.ok() && self.submit(Job::TrimSave) {
+            self.trim_changed.set(None);
         }
         self.sat_prefs_due(None);
         let c = state_crc(app);
@@ -1787,6 +1806,8 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         self.sats.pending.set(None);
         self.aprs.set(AprsCfg::DEFAULT);
         self.aprs_changed.set(None);
+        self.trim.set(0);
+        self.trim_changed.set(None);
         self.draft.set(Draft::default());
         self.channels_gone();
         self.dirty.set(0);
@@ -2823,6 +2844,19 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
             self.bump();
         }
         self.extra.set_aprs_cfg(c); // as at the mount
+        true
+    }
+    fn crystal_trim(&self) -> i16 {
+        self.trim.get()
+    }
+    fn set_crystal_trim(&self, tenths: i16) -> bool {
+        let t = tenths.clamp(-ferrite_core::xtrim::MAX, ferrite_core::xtrim::MAX);
+        if t != self.trim.replace(t) {
+            if self.ok() {
+                self.trim_changed.set(Some(self.now_ms.get()));
+            }
+            self.bump();
+        }
         true
     }
     fn traffic(&self) -> Option<&ferrite_app::aprs_traffic::Traffic> {

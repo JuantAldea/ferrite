@@ -254,6 +254,37 @@ pub(crate) mod fox {
     pub(crate) const FOOT: (i32, i32, i32) = (270, 292, 287);
 }
 
+/// screens/crystal.rs
+pub(crate) mod crystal {
+    use ferrite_ui::font4::Font4;
+    use ferrite_ui::fonts::*;
+
+    // 240 x 320, 16 px text.
+    /// The trim's band (home's frequency digits): top, height.
+    pub(crate) const NUM: (i32, i32) = (46, 60);
+    /// How far it moves the active slot: top, bottom, baseline.
+    pub(crate) const MOVED: (i32, i32, i32) = (114, 136, 131);
+    /// The help box's height, above the hint bar.
+    pub(crate) const HELP_H: i32 = 68;
+    /// The check's page. The heading and the line under it: top, bottom, baseline; the heading's font; the bar: top, height.
+    pub(crate) const HEAD: (i32, i32, i32) = (25, 46, 41);
+    pub(crate) const HEAD_F: &Font4 = &BODY_B;
+    pub(crate) const UNDER: (i32, i32, i32) = (46, 67, 62);
+    pub(crate) const BAR: (i32, i32) = (70, 4);
+    /// The columns' names: no room.
+    pub(crate) const HEADS: Option<(i32, i32, i32)> = None;
+    /// The stations: how many show, the first one's top, a row's height and its baseline.
+    pub(crate) const ROWS: usize = 6;
+    pub(crate) const ROW_Y: i32 = 78;
+    pub(crate) const ROW_H: i32 = 23;
+    pub(crate) const ROW_BASE: i32 = 17;
+    /// A row's columns: left, width. No room for the level: its state says when it is too low.
+    pub(crate) const FREQ_X: (i32, i32) = (8, 80);
+    pub(crate) const DBM_X: Option<(i32, i32)> = None;
+    pub(crate) const STATE_X: (i32, i32) = (92, 90);
+    pub(crate) const ERROR_X: (i32, i32) = (172, 60);
+}
+
 /// screens/map.rs
 pub(crate) mod map {
     // 240 x 320, 16 px text: as the RT-950's, the rings smaller for the taller lines (the hint bar from row 296).

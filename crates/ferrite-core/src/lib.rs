@@ -65,6 +65,7 @@ pub mod rawaudio;
 pub mod rxmeter;
 #[cfg(feature = "bench")]
 pub mod synthfsk;
+pub mod tetra;
 pub mod threadloop;
 pub mod reader;
 pub mod restore;
@@ -104,6 +105,7 @@ pub mod vox;
 pub mod wakehush;
 pub mod watch;
 pub mod xb;
+pub mod xtrim;
 
 /// Shown on the boot screen and in the link's hello.
 pub const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));

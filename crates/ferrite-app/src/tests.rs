@@ -220,7 +220,10 @@ fn ram_is_small() {
     // The satellite the open pass page is on (SAT-21: its number, its place, the list's version, 12 bytes): 16 with padding.
     // The item of a list a page acts on (screens/held.rs: its list, row, length, hash and version, 16 bytes): 8, the rest
     // in what padding there was.
-    let most = 2664 + 680 + 240 + 160 + 8 + 8 + 8 + 88 + 48 + 8 + 48 + 16 + 8 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
+    // The crystal trim (MENU 0 9 9 4: tenths of a ppm, and whether the store is still to be told, 4 bytes): 8 with padding.
+    // Its check: the ten stations' lines (12 bytes each), what it is doing or its result, how far it is, and which of its
+    // two looks it is: 152.
+    let most = 2664 + 680 + 240 + 160 + 8 + 8 + 8 + 88 + 48 + 8 + 48 + 16 + 8 + 8 + 152 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
     assert!(n <= most, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");
@@ -787,7 +790,7 @@ fn every_destination_draws() {
         }
     }
     let ids: std::collections::BTreeSet<_> = ALL.iter().map(|d| d.info().2).collect();
-    assert_eq!(ids.len(), 72, "one inventory ID per destination ((B27 fox hunt: MENU 0 4 7; P1 talk permit: TONE-21; B26 ACARS: decision 454; B25 SSTV: decision 403; B11 FM broadcast: decision 352; groups and lists share D3; B16 weather radio removed: decision 63; C7 sensor reader: decision 75; D18-D20 approvals: decision 104; C5a contacts: decision 226; C3a sent beacons: APRS-53; C3b traffic: APRS-59; C3c map: APRS-60; C19 FM presets: decision 258; D25 finish the update: decision 333; B22 satellites: chapter 28a; A16b auto reply: APRS-57; A16c smart beacon: APRS-24.2)");
+    assert_eq!(ids.len(), 73, "one inventory ID per destination ((D8a crystal trim: MENU 0 9 9 4; B27 fox hunt: MENU 0 4 7; P1 talk permit: TONE-21; B26 ACARS: decision 454; B25 SSTV: decision 403; B11 FM broadcast: decision 352; groups and lists share D3; B16 weather radio removed: decision 63; C7 sensor reader: decision 75; D18-D20 approvals: decision 104; C5a contacts: decision 226; C3a sent beacons: APRS-53; C3b traffic: APRS-59; C3c map: APRS-60; C19 FM presets: decision 258; D25 finish the update: decision 333; B22 satellites: chapter 28a; A16b auto reply: APRS-57; A16c smart beacon: APRS-24.2)");
 }
 
 /// DISP-8: text contrast in every theme, as drawn (the harnesses' audit, its random walks and named states).

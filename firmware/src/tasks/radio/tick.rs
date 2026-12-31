@@ -79,6 +79,7 @@ impl Radio {
         self.fm_poll();
         self.cw_tick(now_ms() as u32); // DEC-25: in every mode, so a mode or a key-up stops it
         self.sq_cal(); // SQL-1
+        self.xtrim_step(); // CAL-12
         #[cfg(feature = "tx")]
         self.vox_poll();
         #[cfg(feature = "tx")]
@@ -87,7 +88,7 @@ impl Radio {
         let xb = self.xb.is_some();
         #[cfg(not(feature = "tx"))]
         let xb = false;
-        if self.hf.is_some() || self.sat.is_some() || self.acars.is_some() || xb || self.scope.is_some() || self.counter.is_some() || self.tsearch.is_some() {
+        if self.hf.is_some() || self.sat.is_some() || self.acars.is_some() || xb || self.scope.is_some() || self.counter.is_some() || self.clock.is_some() || self.tsearch.is_some() {
             self.pager_park(); // DEC-23.1: the modem off while another mode has the chips
         }
         if self.hf.is_some() {
@@ -170,6 +171,11 @@ impl Radio {
             crate::restart::mark_radio(ferrite_core::hangmark::radio::COUNTER);
             return self.counter_tick(now).await;
         }
+        if self.clock.is_some() {
+            self.unread(0);
+            crate::restart::mark_radio(ferrite_core::hangmark::radio::CLOCK);
+            return self.clock_tick(now).await;
+        }
         if let Some((s, _)) = self.tsearch {
             self.unread(1 << (s as usize % SLOTS));
             crate::restart::mark_radio(ferrite_core::hangmark::radio::TSEARCH);
@@ -237,13 +243,13 @@ impl Radio {
     }
 
     /// A mode or screen that takes the chips from the watch is running: HF, the satellite screen, ACARS, the crossband
-    /// repeater, the scope, the counter, tone search.
+    /// repeater, the scope, the counter, the clock check, tone search.
     pub(super) fn exclusive(&self) -> bool {
         #[cfg(feature = "tx")]
         let xb = self.xb.is_some();
         #[cfg(not(feature = "tx"))]
         let xb = false;
-        xb || self.hf.is_some() || self.sat.is_some() || self.acars.is_some() || self.scope.is_some() || self.counter.is_some() || self.tsearch.is_some()
+        xb || self.hf.is_some() || self.sat.is_some() || self.acars.is_some() || self.scope.is_some() || self.counter.is_some() || self.clock.is_some() || self.tsearch.is_some()
     }
 
     /// SAFE-24: the holds on both receive paths let go when a mode takes the chips: the dual scan's (SCAN-30.4: for the
@@ -301,7 +307,7 @@ impl Radio {
             for n in 0..2u8 {
                 if let Some((s, f)) = self.tuned[n as usize] {
                     if retune && self.path.keyed().is_none() {
-                        let w = self.sqcal.rx_word(f);
+                        let w = self.sqcal.rx_word(f, self.xtrim);
                         let bk = self.chip(n);
                         bk.set_freq(w * 10);
                         bk.rx_on();
@@ -313,6 +319,17 @@ impl Radio {
                     self.sq_regs[n as usize] = Some(regs);
                 }
             }
+        }
+    }
+
+    /// CAL-12 (0 9 9 4): a new user crystal trim, taken between transmissions (a key-up's read-back expects the word it
+    /// wrote, CAL-13): every slot tunes again on this tick, as for any other change (the light retune: no click). What
+    /// isn't a slot's own (a scan's stops, the scope's points, a satellite) has it from its next frequency.
+    #[inline(never)]
+    fn xtrim_step(&mut self) {
+        if self.xtrim != self.xtrim_next && self.path.keyed().is_none() {
+            self.xtrim = self.xtrim_next;
+            (0..SLOTS as u8).for_each(|s| self.retune(s));
         }
     }
 

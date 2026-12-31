@@ -25,6 +25,7 @@ const SHORT: &[(&str, &str)] = &[
     ("Insert", "Add"),
     ("Listen", "Hear"),
     ("Marker", "Mark"),
+    ("Measure", "Find"),
     ("Message", "Msg"),
     ("On/off", "On"),
     ("Picture", "Pic"),

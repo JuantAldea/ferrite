@@ -407,7 +407,9 @@ pub(crate) const SUBS: [((u8, u8), Items); 24 + cfg!(feature = "bt-audio") as us
         "Advanced squelch||", txtc!("Thresholds per band."),
         "Calibration||", txtc!("The factory calibration, read only."),
         "MCU clock|Dynamic|", txtc!("Fast only while needed, or always."),
-        // TERM-28: the cable log is in bench builds only; last, so the items above keep their numbers.
+        "Crystal trim|0.0 ppm|", txtc!("Your own correction of the radio's clock."),
+        // TERM-28: the cable log is in bench builds only; last, so the items above keep their numbers (it moves when
+        // one is added).
         ; cable_log!()
     )),
     #[cfg(feature = "bt-audio")]
@@ -983,7 +985,7 @@ static SETTINGS: [Setting; 117 + cfg!(feature = "bench") as usize + 5 * cfg!(fea
     field!([9, 5, 0], sq_soft: bool, Kind::Flip(&["Chip", "Software"]), Nothing), // SQL-18.3, SQL-18.7: Chip first, the default
     field!([9, 9, 3], mcu_fixed: bool, Kind::Flip(&["Dynamic", "Fixed"]), Nothing), // PWR-26.5
     #[cfg(feature = "bench")]
-    field!([9, 9, 4], cable_log: bool, Kind::Flip(&ON_OFF), Nothing), // TERM-28: bench builds only
+    field!([9, 9, 5], cable_log: bool, Kind::Flip(&ON_OFF), Nothing), // TERM-28: bench builds only
     // The RM-08's Bluetooth group (0 3 9): 0 9 2 1's setting again (the terminal has it there), the two levels.
     #[cfg(feature = "bt-audio")]
     field!([3, 9, 1], bt: bool, Kind::Flip(&ON_OFF), Nothing),
@@ -1427,6 +1429,11 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
         [9, 9, 2] => {
             b.set(cal_text(dev.selftest.cal).as_bytes());
             false
+        }
+        [9, 9, 4] => {
+            b.set(super::crystal::text(app.trim.tenths).as_bytes());
+            b.push(b" ppm");
+            app.trim.tenths != 0
         }
         // APRS-30: the address beacons send, callsign and 0 5 5 1's SSID (it said "-9" whatever the SSID)
         [5, 5] if !s.callsign.is_empty() => {

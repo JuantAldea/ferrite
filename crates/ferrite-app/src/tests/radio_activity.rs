@@ -1829,6 +1829,7 @@ fn stops(m: Mode, c: &RadioCmd) -> bool {
         Mode::Xb => matches!(c, RadioCmd::Crossband(None)),
         Mode::Sat => matches!(c, RadioCmd::SatRx(0)),
         Mode::Acars => matches!(c, RadioCmd::AcarsRx(0)),
+        Mode::Clock => matches!(c, RadioCmd::Clock(ferrite_core::tetra::Job::Off)),
         Mode::Off => false,
     }
 }
@@ -1855,14 +1856,18 @@ fn start(t: &mut T, m: Mode) {
         }
         Mode::Sat => t.open(Dest::Satellites),
         Mode::Acars => t.open(Dest::Acars),
+        Mode::Clock => {
+            t.open(Dest::CrystalTrim);
+            t.tap(Key::Menu);
+        }
         Mode::Off => {}
     }
     assert_eq!(t.app.radio.mode, m, "{m:?} runs");
 }
 
-const MODES: [Mode; 9] = [Mode::Scope, Mode::Strip, Mode::Tone, Mode::Counter, Mode::Fm, Mode::Hf, Mode::Xb, Mode::Sat, Mode::Acars];
+const MODES: [Mode; 10] = [Mode::Scope, Mode::Strip, Mode::Tone, Mode::Counter, Mode::Fm, Mode::Hf, Mode::Xb, Mode::Sat, Mode::Acars, Mode::Clock];
 /// The modes a screen runs (decision 352: FM broadcast is a slot in the band, which plays until it is tuned out).
-const SCREEN_MODES: [Mode; 8] = [Mode::Scope, Mode::Strip, Mode::Tone, Mode::Counter, Mode::Hf, Mode::Xb, Mode::Sat, Mode::Acars];
+const SCREEN_MODES: [Mode; 9] = [Mode::Scope, Mode::Strip, Mode::Tone, Mode::Counter, Mode::Hf, Mode::Xb, Mode::Sat, Mode::Acars, Mode::Clock];
 
 /// HOME-2, SCOPE-4 and each mode's own rules: an exclusive mode stops with its screen, however the screen is left
 /// (BACK, hold BACK, the screen's timeout, PTT; the strip by leaving its layout), and only then: the Radio task
@@ -2138,7 +2143,7 @@ fn random_use_keeps_modes_in_step() {
         Key::Menu, Key::Exit, Key::Up, Key::Down, Key::Left, Key::Right, Key::Slot, Key::VfoMem, Key::Digit(0),
         Key::Digit(1), Key::Digit(3), Key::Digit(7), Key::Star, Key::Hash, Key::Side(1), Key::Side(2),
     ];
-    const DESTS: [Dest; 9] = [Dest::BandScope, Dest::ToneSearch, Dest::Counter, Dest::HfMode, Dest::Crossband, Dest::Scan, Dest::Squelch, Dest::Satellites, Dest::Acars];
+    const DESTS: [Dest; 10] = [Dest::BandScope, Dest::ToneSearch, Dest::Counter, Dest::HfMode, Dest::Crossband, Dest::Scan, Dest::Squelch, Dest::Satellites, Dest::Acars, Dest::CrystalTrim];
     #[derive(Clone, Copy, PartialEq, Debug)]
     enum Kind {
         Sweep,
@@ -2149,6 +2154,7 @@ fn random_use_keeps_modes_in_step() {
         Xb,
         Sat,
         Acars,
+        Clock,
     }
     // the exclusive part (the broadcast is tracked apart: it may play beside the strip)
     fn kind(m: Mode) -> Option<Kind> {
@@ -2161,6 +2167,7 @@ fn random_use_keeps_modes_in_step() {
             Mode::Xb => Some(Kind::Xb),
             Mode::Sat => Some(Kind::Sat),
             Mode::Acars => Some(Kind::Acars),
+            Mode::Clock => Some(Kind::Clock),
         }
     }
     // the Radio task's view: what a command starts (Some) or stops (None)
@@ -2174,6 +2181,7 @@ fn random_use_keeps_modes_in_step() {
             RadioCmd::Crossband(x) => (Kind::Xb, x.is_some()),
             RadioCmd::SatRx(f) => (Kind::Sat, *f != 0),
             RadioCmd::AcarsRx(f) => (Kind::Acars, *f != 0),
+            RadioCmd::Clock(job) => (Kind::Clock, *job != ferrite_core::tetra::Job::Off),
             _ => return None,
         })
     }
@@ -2288,7 +2296,7 @@ fn random_use_keeps_modes_in_step() {
                 assert_eq!(m, Mode::Strip, "seed {seed} step {step} ({what}): only home's strip sweeps beside a broadcast");
                 assert!(!t.app.in_bcast_band(t.app.active), "seed {seed} step {step} ({what}): not with the broadcast slot active (HOME-14)");
             }
-            let mode_screen = |s: &Screen| matches!(s, Screen::Scope(_) | Screen::Probe(_) | Screen::Hf(_) | Screen::Crossband(_) | Screen::Sat(_) | Screen::Acars(_));
+            let mode_screen = |s: &Screen| matches!(s, Screen::Scope(_) | Screen::Probe(_) | Screen::Hf(_) | Screen::Crossband(_) | Screen::Sat(_) | Screen::Acars(_) | Screen::Crystal(crate::screens::crystal::Crystal { check: true, .. }));
             if t.app.screen() == Screen::Home && t.app.set.layout == 0 && !t.app.back.iter().flatten().any(mode_screen) {
                 let want = if t.app.bcast_plays() && t.app.radio.keyed.is_none() { Mode::Fm } else { Mode::Off };
                 assert_eq!(m, want, "seed {seed} step {step} ({what}): home is normal receive, or the broadcast slot's");

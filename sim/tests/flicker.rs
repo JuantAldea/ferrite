@@ -296,6 +296,7 @@ const BUDGET: &[(&str, u64)] = &[
     ("D6 Status", 727000),
     ("D7 About", 16000),
     ("D8 Calibration", 10000),
+    ("D8a Crystal trim", 101000), // the big value on every knob step (81,176 px measured Dec 31, 2026)
     ("D9 Key test", 214000),
     ("D10 Advanced squelch", 10000),
     ("D15 SSB patch confirm", 10000),

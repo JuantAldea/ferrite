@@ -150,6 +150,7 @@ fn populated() -> SimFlash {
     let mut cfg = AprsCfg { f5k: 28_878, beacon: 3, power: 1, ssid: 9, ..AprsCfg::DEFAULT };
     cfg.comment[..3].copy_from_slice(b"Hi!");
     assert!(s.set_aprs_cfg(&cfg));
+    assert!(s.set_crystal_trim(-18) && block(s.run(Job::TrimSave)));
     assert!(s.request(Op::Quick(1, Some(Buf::from(b"QRT")))));
     for n in 0..3 {
         assert!(s.log(&ev(n)));
@@ -174,6 +175,7 @@ struct Snap {
     dtmf_names: Vec<Buf<10>>,
     pager_names: Vec<Option<(u32, Vec<u8>)>>,
     aprs: AprsCfg,
+    trim: i16,
     quick: Vec<Option<Buf<67>>>,
     events: Vec<(u32, bool)>,
     msgs: Vec<(Buf<10>, Buf<67>, MsgState)>,
@@ -193,6 +195,7 @@ fn snap(s: &Store) -> Snap {
         dtmf_names: (0..10).map(|i| s.dtmf_name(i)).collect(),
         pager_names: (0..ferrite_app::pager::NAMES).map(|i| s.pager_name(i).map(|n| (n.capcode, n.name.as_bytes().to_vec()))).collect(),
         aprs: s.aprs_cfg(),
+        trim: s.crystal_trim(),
         quick: (0..ferrite_app::words::QUICK).map(|i| s.quick(i)).collect(),
         events: (0..s.events()).filter_map(|i| s.event(i)).map(|e| (e.id, e.unread)).collect(),
         msgs: (0..s.messages()).filter_map(|i| s.message(i)).map(|m| (m.peer, m.text, m.state)).collect(),
@@ -269,6 +272,7 @@ fn mixed(got: &Snap, before: &Snap, after: &Snap) -> Option<&'static str> {
         (each(&got.dtmf_names, &before.dtmf_names, &after.dtmf_names), "a DTMF name"),
         (each(&got.pager_names, &before.pager_names, &after.pager_names), "a pager name"),
         (whole(&got.aprs, &before.aprs, &after.aprs) && whole(&got.quick, &before.quick, &after.quick), "the APRS record"),
+        (whole(&got.trim, &before.trim, &after.trim), "the crystal trim"),
         (each(&got.events, &before.events, &after.events), "an event"),
         (each(&got.msgs, &before.msgs, &after.msgs), "a message"),
         (whole(&got.heard, &before.heard, &after.heard), "the heard rows"),
@@ -366,6 +370,9 @@ fn log_and_aprs_changes_with_the_chip_gone() {
     sweep("contact", true, &|s| s.request(Op::SaveContact(Contact { call: Buf::from(b"VA3AAA"), name: Buf::from(b"Al") })));
     sweep("delete contact", true, &|s| s.request(Op::DeleteContact(Buf::from(b"VE3KPW-9"))));
     sweep("quick", true, &|s| s.request(Op::Quick(0, Some(Buf::from(b"CQ")))));
+    // CAL-17: the crystal trim, changed and put back to 0: the old one or the new one, never another
+    sweep("crystal trim", true, &|s| s.set_crystal_trim(31) && block(s.run(Job::TrimSave)));
+    sweep("crystal trim to 0", true, &|s| s.set_crystal_trim(0) && block(s.run(Job::TrimSave)));
     sweep("aprs settings", true, &|s| s.set_aprs_cfg(&AprsCfg { beacon: 1, ..s.aprs_cfg() }) && block(s.run(Job::AprsSave)));
     sweep("wipe", true, &|s| s.request(Op::Wipe));
 }

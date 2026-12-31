@@ -100,6 +100,7 @@ mod acars;
 mod sat;
 mod beep;
 mod counter;
+mod clock;
 mod mate;
 mod scope;
 mod hw;
@@ -360,6 +361,9 @@ struct Radio {
     /// the `tx` build's).
     scan_tx: bool,
     tone_level: u8,
+    /// CAL-12: the user's crystal trim in use, and the one asked for ([`RadioCmd::CrystalTrim`]; [`Radio::xtrim_step`]).
+    xtrim: i16,
+    xtrim_next: i16,
     /// SND-15 ([`RadioCmd::AudioFilters`]): the voice filters turned off, as REG_2B bits, on transmit and receive.
     #[cfg(feature = "tx")]
     tx_af_off: u16,
@@ -385,6 +389,10 @@ struct Radio {
     seek: Option<SiSeek>,
     /// The frequency counter (TSRCH-10), while on.
     counter: Option<Counter>,
+    /// The clock being measured (0 9 9 4), while on.
+    clock: Option<clock::ClockRun>,
+    /// The stations its last result is made of.
+    clock_kept: ferrite_core::tetra::Kept,
     /// Tone search (TSRCH-1 to TSRCH-3), while on: the slot searched and what was found.
     tsearch: Option<(u8, ferrite_core::tonesearch::Search)>,
     /// The band scope (SCOPE-4), while it runs; its points per sweep and dwell (0.1 ms) from the last ScopeCfg.
@@ -1070,6 +1078,8 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             toned_slots: 0,
             scan_tx: false,
             tone_level: 1,
+            xtrim: 0,
+            xtrim_next: 0,
             #[cfg(feature = "tx")]
             tx_af_off: 0,
             rx_af_off: 0,
@@ -1083,6 +1093,8 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             acars: None,
             seek: None,
             counter: None,
+            clock: None,
+            clock_kept: ferrite_core::tetra::Kept::NONE,
             tsearch: None,
             scope: None,
             sweep_hold: SweepHold::new(),

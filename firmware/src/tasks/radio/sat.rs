@@ -155,7 +155,7 @@ impl Radio {
                     self.transmit_cut().await;
                     return self.refuse(SAT_SLOT, why);
                 }
-                let w = self.tx.cal.as_ref().map_or(f, |c| c.tx_word(f));
+                let w = self.tx.cal.as_ref().map_or(f, |c| c.tx_word(f, self.xtrim));
                 self.chip(n).set_freq(w * 10);
                 self.tuned[n as usize] = Some((SAT_SLOT, f));
             }

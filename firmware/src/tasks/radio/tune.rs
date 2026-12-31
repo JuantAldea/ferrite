@@ -201,6 +201,8 @@ impl Radio {
             s if s < SLOTS as u8 => self.slots[s as usize],
             SCOPE_SLOT => {
                 let (am, narrow) = ferrite_core::msg::scope_rx(self.scope.as_ref().map_or(0, |sc| sc.mode));
+                // (the clock check's too, `clock_tick`: its filter)
+                let narrow = narrow || self.clock.as_ref().is_some_and(|c| c.narrow == Some(true));
                 SlotRx { freq: f, am, narrow, ..SlotRx::DEFAULT }
             }
             // SCAN-30: a dual scan's other stop, as its channel is set up
@@ -214,13 +216,13 @@ impl Radio {
             _ => SlotRx { freq: f, am: self.hf.is_some_and(|h| h.mode == 2), narrow: self.hf.is_some_and(|h| h.mode == 1), ..SlotRx::DEFAULT },
         };
         // Stock's modes 6 and 7, the sub-tone detector, muted until the audio decision (`ferrite_radio::chip`).
-        // CAL-12: the chip tunes the word with the factory crystal trim; everything else keeps `f`.
+        // CAL-12: the chip tunes the word with the crystal trims; everything else keeps `f`.
         // APRS-55: the APRS slot's FM receive gets the data set-up; any other tune puts the voice one back.
         let data = (s as usize) < SLOTS && self.aprs_slots & 1 << s != 0 && !slot.am;
         // SND-15: a slot's voice FM takes 0 8 8 8 and 0 8 8 9 (the chip keeps the high-pass in with a receive tone,
         // `radio_chip::rx_af`)
         let voice_off = self.voice_rx_off(s);
-        let setup = RxSetup { freq: self.sqcal.rx_word(f), narrow: slot.narrow, am: slot.am, rx_tone: slot.rx_tone, rx_tail: slot.rx_tail, data, voice_off };
+        let setup = RxSetup { freq: self.sqcal.rx_word(f, self.xtrim), narrow: slot.narrow, am: slot.am, rx_tone: slot.rx_tone, rx_tail: slot.rx_tail, data, voice_off };
         // SQL-1: stock's thresholds for this frequency and the slot's level (stock writes them at each receive
         // setup); only when they differ from what the chip has; before receive on (SQL-18.9).
         let regs = self.sqcal.regs(f, slot.sq);
@@ -380,7 +382,7 @@ impl Radio {
         if self.hf.is_some() || self.save.asleep() && self.kept() == 0 {
             return None;
         }
-        if self.scope.is_some() || self.counter.is_some() || self.path.keyed().is_some() {
+        if self.scope.is_some() || self.counter.is_some() || self.clock.is_some() || self.path.keyed().is_some() {
             return None;
         }
         let tuned = |i: usize| self.tuned.iter().any(|t| t.is_some_and(|(s, _)| s as usize == i));
@@ -413,7 +415,7 @@ impl Radio {
         let xb = xb || self.fsk.is_some();
         // APRS-56.5: the APRS slot's squelch read every tick (10 ms), not every poll (50 ms): a packet's flags may last
         // only 100 ms
-        let wanted = set.count_ones() > 1 || self.aprs_slots != 0 || self.scans.iter().any(|s| s.running()) || self.counter.is_some() || self.scope.is_some() || self.seek.is_some() || xb;
+        let wanted = set.count_ones() > 1 || self.aprs_slots != 0 || self.scans.iter().any(|s| s.running()) || self.counter.is_some() || self.clock.is_some() || self.scope.is_some() || self.seek.is_some() || xb;
         // SQL-22: an open squelch read every tick, so a carrier's drop is seen within 10 ms (it was 50 on a lone slot)
         let wanted = wanted || self.live.slots.iter().any(|s| s.squelch_open);
         ferrite_core::scan::fast_tick(self.sat.is_some(), self.path.keyed().is_some(), wanted)

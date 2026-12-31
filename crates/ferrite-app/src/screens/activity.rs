@@ -26,6 +26,8 @@ pub enum Mode {
     Sat,
     /// ACARS (ACARS-11): the VHF chip on the chosen frequency, for the decoder.
     Acars,
+    /// The clock measured from TETRA stations (0 9 9 4, [`super::crystal`]).
+    Clock,
 }
 
 /// Where a scan stopped (SCAN-6, SCAN-19).
@@ -374,6 +376,7 @@ impl App {
                 // ACARS-11: receive only; not in Low Power Mode (PWR-24.4: the capture runs throughout)
                 Screen::Acars(_) if self.low_power() => continue,
                 Screen::Acars(_) => Mode::Acars,
+                Screen::Crystal(c) if c.check && self.check.running() && !self.low_power() => Mode::Clock,
                 Screen::Crossband(_) if self.radio.xb_on => Mode::Xb,
                 _ => continue,
             });
@@ -381,18 +384,23 @@ impl App {
         None
     }
 
-    /// SAT-1.1, ACARS-11.3 (ferrite#758): these two listen above 64 MHz and never move the band relay (SAFE-20), which
+    /// SAT-1.1, ACARS-11.3 (ferrite#758): these (and the clock's check) listen above 64 MHz and never move the band relay (SAFE-20), which
     /// the active slot holds on the HF side while it is on 18-64 MHz: they would hear nothing. Refused then, saying why.
     pub(crate) fn relay_refuses(&mut self, m: Mode) -> bool {
-        let held = matches!(m, Mode::Sat | Mode::Acars) && crate::chanscan::relay(self);
+        let held = matches!(m, Mode::Sat | Mode::Acars | Mode::Clock) && crate::chanscan::relay(self);
         if held {
-            self.show_toast(if m == Mode::Sat { b"Satellites" } else { b"ACARS" }, by_radio!(b"slot is under 64 MHz", rm08 = b"slot under 64 MHz"), false);
+            let name: &[u8] = match m {
+                Mode::Sat => b"Satellites",
+                Mode::Acars => b"ACARS",
+                _ => b"Trim",
+            };
+            self.show_toast(name, by_radio!(b"slot is under 64 MHz", rm08 = b"slot under 64 MHz"), false);
         }
         held
     }
 
     /// TX-51 (HF-6, SCOPE-13, SAT-14; ferrite#131): automatic transmissions (APRS frames, KISS) wait while HF
-    /// mode, the band scope, the counter, tone search, the satellite screen or ACARS runs, also through a person's
+    /// mode, the band scope, the counter, tone search, the satellite screen, ACARS or the clock's check runs, also through a person's
     /// key-up (which stops the mode meanwhile). Home's scope strip doesn't hold them (it stops for the key-up).
     pub fn auto_tx_paused(&self) -> bool {
         self.auto_tx_pause().is_some()
@@ -407,6 +415,7 @@ impl App {
             Mode::Tone => Some("tone search"),
             Mode::Sat => Some("satellites"),
             Mode::Acars => Some("ACARS"),
+            Mode::Clock => Some("crystal trim"),
             _ => None,
         };
         name(self.radio.mode).or_else(|| self.screen_mode().and_then(name)).or_else(|| self.sat_open().then_some("satellites"))
@@ -534,6 +543,7 @@ impl App {
                 self.out.push(RadioCmd::ToneSearch { slot, on: true });
             }
             Mode::Counter => self.out.push(RadioCmd::Counter(true)),
+            Mode::Clock => self.out.push(RadioCmd::Clock(self.check.job)),
             Mode::Fm => {} // the broadcast's start is the reconciler's (MODE-5)
             Mode::Hf => super::hf::send(self),
             Mode::Sat => {
@@ -577,6 +587,7 @@ impl App {
             Mode::Scope | Mode::Strip => self.out.push(RadioCmd::Sweep { centre: 0, step: 0, on: false }),
             Mode::Tone => self.out.push(RadioCmd::ToneSearch { slot: a, on: false }),
             Mode::Counter => self.out.push(RadioCmd::Counter(false)),
+            Mode::Clock => self.out.push(RadioCmd::Clock(ferrite_core::tetra::Job::Off)),
             Mode::Fm => {} // the broadcast's stop is the reconciler's (MODE-5)
             Mode::Hf => {
                 (self.radio.hf_ssb, self.radio.hf_patch_seen, self.radio.hf_patch_at) = (false, false, 0); // HF-19: off, so the next sideband loads
@@ -630,6 +641,7 @@ impl App {
 
     /// Every tick: each slot's activity for the watch + activity layout.
     pub(crate) fn radio_tick(&mut self, live: &LiveAll) {
+        super::crystal::follow(self, live); // (before MODE-3's, which starts a dropped check again)
         // XB-2 on the radio (decision 93): it refused to start the repeater; say why and stop.
         if let (Mode::Xb, ferrite_core::msg::ModeLive::Xb(x)) = (self.radio.mode, live.mode) {
             if let Some(why) = ferrite_core::xb::Stop::from_code(x.stopped) {

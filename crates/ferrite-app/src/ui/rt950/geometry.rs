@@ -260,6 +260,37 @@ pub(crate) mod fox {
     pub(crate) const FOOT: (i32, i32, i32) = (276, 294, 289);
 }
 
+/// screens/crystal.rs
+pub(crate) mod crystal {
+    use ferrite_ui::font4::Font4;
+    use ferrite_ui::fonts::*;
+
+    // 240 x 320, 12 px text.
+    /// The trim's band (home's frequency digits): top, height.
+    pub(crate) const NUM: (i32, i32) = (52, 60);
+    /// How far it moves the active slot: top, bottom, baseline.
+    pub(crate) const MOVED: (i32, i32, i32) = (120, 138, 133);
+    /// The help box's height, above the hint bar.
+    pub(crate) const HELP_H: i32 = 48;
+    /// The check's page. The heading and the line under it: top, bottom, baseline; the heading's font; the bar: top, height.
+    pub(crate) const HEAD: (i32, i32, i32) = (22, 42, 37);
+    pub(crate) const HEAD_F: &Font4 = &TITLE;
+    pub(crate) const UNDER: (i32, i32, i32) = (42, 58, 54);
+    pub(crate) const BAR: (i32, i32) = (61, 4);
+    /// The columns' names, where there is room (the level has its unit in the row otherwise).
+    pub(crate) const HEADS: Option<(i32, i32, i32)> = Some((68, 84, 80));
+    /// The stations: how many show, the first one's top, a row's height and its baseline.
+    pub(crate) const ROWS: usize = 10;
+    pub(crate) const ROW_Y: i32 = 85;
+    pub(crate) const ROW_H: i32 = 16;
+    pub(crate) const ROW_BASE: i32 = 12;
+    /// A row's columns: left, width.
+    pub(crate) const FREQ_X: (i32, i32) = (8, 60);
+    pub(crate) const DBM_X: Option<(i32, i32)> = Some((72, 32));
+    pub(crate) const STATE_X: (i32, i32) = (118, 66);
+    pub(crate) const ERROR_X: (i32, i32) = (186, 46);
+}
+
 /// screens/map.rs
 pub(crate) mod map {
     // 240 x 320, 12 px text: a counts line, the rings, two lines about the one picked (the hint bar from row 300).

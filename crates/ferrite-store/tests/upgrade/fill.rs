@@ -399,6 +399,9 @@ pub fn fill() -> SimFlash {
         assert!(s.request(Op::PagerName(i, ferrite_app::pager::PagerName::check(2_000_000 + i as u32, format!("Pager nam {i:02}").as_bytes()).ok())));
     }
     //@}
+    //@{ fn set_crystal_trim
+    assert!(s.set_crystal_trim(-18));
+    //@}
     //@{ AcarsOwn\(
     let mut own = [0; ferrite_app::acars::OWN];
     for (i, f) in own.iter_mut().enumerate() {
@@ -686,6 +689,10 @@ pub fn read(s: &Store) -> (Out, App) {
         let Some(n) = s.pager_name(i) else { continue };
         o.row(i, obj! { "capcode": n.capcode, "name": t(n.name.as_bytes()) });
     }
+    //@}
+    //@{ fn set_crystal_trim
+    o.group("crystal_trim");
+    o.dbg("tenths", &s.crystal_trim());
     //@}
     //@{ AcarsOwn\(
     o.group("acars");

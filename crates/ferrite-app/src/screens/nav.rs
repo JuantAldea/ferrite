@@ -181,6 +181,8 @@ pub enum Dest {
     About,
     /// D8: calibration, read only (MENU 0 9 9 2).
     Calibration,
+    /// The user's crystal trim (MENU 0 9 9 4; no mock-up).
+    CrystalTrim,
     /// D9: key test (MENU 0 9 1 2).
     KeyTest,
     /// D10: advanced squelch per band (MENU 0 9 9 1).
@@ -301,6 +303,7 @@ impl Dest {
             Status => ("Status", "8", "D6"),
             About => ("About", "36", "D7"),
             Calibration => ("Calibration", "35", "D8"),
+            CrystalTrim => ("Crystal trim", "35", "D8a"),
             KeyTest => ("Key test", "7", "D9"),
             AdvSquelch => ("Advanced squelch", "12", "D10"),
             SsbConfirm => ("SSB patch confirm", "30", "D15"),
@@ -356,7 +359,7 @@ impl Dest {
 }
 
 /// Every destination once (groups and lists by one example each), for tests and the screen inventory.
-pub const ALL: [Dest; 76] = {
+pub const ALL: [Dest; 77] = {
     use Dest::*;
     [
         Entry(1), ChannelEdit, Value(Item::Squelch), Tones, Text(super::text::TextFor::Callsign), PositionEntry, SaveChannel, AddRepeater, RangePreset,
@@ -366,13 +369,13 @@ pub const ALL: [Dest; 76] = {
         Browse, Zones, RangePresets, SkipList, Waypoints, WaypointGo, GpsPosition, HfRecent, Quick,
         Advanced, Group(5), Sub(9, 1), Status, About, Calibration, KeyTest, AdvSquelch, SsbConfirm, SsbPatch,
         LinkStatus, WriteProgress, PowerOff, EmptyBattery, Mailbox,
-        Group(1), Sub(4, 2), Value(Item::Power), FinishUpdate, Satellites, AutoReply, Sstv, Acars, AprsTraffic, SmartBeacon, FoxHunt, Map,
+        Group(1), Sub(4, 2), Value(Item::Power), FinishUpdate, Satellites, AutoReply, Sstv, Acars, AprsTraffic, SmartBeacon, FoxHunt, Map, CrystalTrim,
     ]
 };
 
 /// MENU 0 paths that open a screen or a third-level list (manual Appendix A). Every other path
 /// is a plain value, edited in its group's list.
-pub const MENU0: [(&[u8], Dest); 62 + 3 * cfg!(feature = "bt-audio") as usize] = [
+pub const MENU0: [(&[u8], Dest); 63 + 3 * cfg!(feature = "bt-audio") as usize] = [
     (&[1, 7], Dest::Sub(1, 7)),
     (&[1, 4], Dest::RangePresets),
     (&[1, 5], Dest::SkipList),
@@ -431,6 +434,7 @@ pub const MENU0: [(&[u8], Dest); 62 + 3 * cfg!(feature = "bt-audio") as usize] =
     (&[9, 9, 1], Dest::AdvSquelch),
     (&[9, 6], Dest::SsbPatch),
     (&[9, 9, 2], Dest::Calibration),
+    (&[9, 9, 4], Dest::CrystalTrim),
     (&[9, 7], Dest::Sub(9, 7)),
     (&[9, 7, 1], Dest::Setup),
     (&[9, 7, 2], Dest::Confirm),
@@ -572,6 +576,7 @@ pub fn enter(dest: Dest, app: &mut App) -> Screen {
         Dest::Sstv => super::sstv::open(app),
         Dest::Acars => super::acars::open(app),
         Dest::FoxHunt => super::fox::open(app),
+        Dest::CrystalTrim => Screen::Crystal(super::crystal::Crystal::default()),
         Dest::Alert => Screen::Alert(super::alert::Alert { silenced: false }),
         // Every destination has its own screen now; a new one shows the placeholder until it is built (in the
         // simulator: the radio's build stops here until the screen has its arm).

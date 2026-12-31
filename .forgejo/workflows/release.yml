@@ -57,7 +57,7 @@ jobs:
           mkdir -p target/ci
           t=tools/ci-time.sh # each part's seconds: target/ci/step-times.txt, in the run's download
           # The simulator's long suites (ferrite#895) run once, on the build that ships. The bench build adds terminal
-          # commands and one settings row (Cable log, 0 9 9 4): its own run keeps the tests that draw every screen
+          # commands and one settings row (Cable log, 0 9 9 5): its own run keeps the tests that draw every screen
           # (repaint's, `screens::cov`) and that row's, and leaves these out. Under coverage they would take several
           # times longer, so there it's the other way round: the bench build runs them all.
           long='binary(sweep) | binary(keymap) | binary(monkey) | (binary(repaint) & test(random_walk))'

@@ -99,6 +99,8 @@ pub mod radio {
     pub const APPLY: u8 = 17;
     /// Battery Save asleep.
     pub const SLEEP: u8 = 18;
+    /// The clock measured (0 9 9 4).
+    pub const CLOCK: u8 = 19;
 }
 
 const TASKS: &str = "-\0ui\0storage\0link\0gps\0";
@@ -111,7 +113,7 @@ const WORK_STEPS: &str = "wait\0work\0";
 const IRQS: &str = "-\0radio\0dsp\0input\0";
 const RADIO_STEPS: &str = "\
     wait\0cmd\0tick\0hf\0sat\0acars\0xb\0tx\0scope\0counter\0tsearch\0squelch\0decoders\0scan\0watch\0\
-    path\0audio\0apply\0sleep\0";
+    path\0audio\0apply\0sleep\0clock\0";
 
 /// The names are NUL-ended lists (`strtab::nth`), not tables of slices.
 fn name(names: &'static str, i: u8) -> &'static str {
@@ -152,7 +154,7 @@ mod tests {
         assert_eq!(names(marks(task::NONE, 3, irq::DSP, radio::SLEEP)), ["-", "-", "dsp", "sleep"]);
         assert_eq!(names(marks(9, 9, 9, 99)), ["?", "?", "?", "?"]);
         assert_eq!(names(0), ["-", "-", "-", "wait"]);
-        assert_eq!(crate::strtab::items(RADIO_STEPS).count(), radio::SLEEP as usize + 1);
+        assert_eq!(crate::strtab::items(RADIO_STEPS).count(), radio::CLOCK as usize + 1);
         assert_eq!(crate::strtab::items(UI_STEPS).count(), ui::DRAW_RENDER as usize + 1);
         assert_eq!(names(marks(task::UI, ui::CLOCK_STEP + 1, 0, 0))[1], "clock.crystal");
         assert_eq!(names(marks(task::UI, ui::CLOCK_STEP + 8, 0, 0))[1], "clock.autostepoff");

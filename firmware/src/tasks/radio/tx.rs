@@ -130,7 +130,7 @@ impl Radio {
         let high = power == 2;
         let gain = if ferrite_core::txcal::OWN_GAIN { self.tx.cal.as_ref().map(|c| c.bias(freq, power) as u16) } else { None };
         // CAL-12, CAL-13: the chip holds the trimmed word (`tx_chip_setup`).
-        let freq = self.tx.cal.as_ref().map_or(freq, |c| c.tx_word(freq));
+        let freq = self.tx.cal.as_ref().map_or(freq, |c| c.tx_word(freq, self.xtrim));
         let want = radio_chip::TxExpect { freq, reg3b: self.tx.reg3b[n as usize], narrow: self.tx.narrow };
         match radio_chip::key_mic(self.chip(n), high, gain, &want) {
             Ok(()) => true,
@@ -419,7 +419,7 @@ impl Radio {
             ferrite_core::vox::mic_regs(ferrite_core::vox::key_up_gain(self.tx.mic, self.tx.spk_mic, spk))
         };
         self.tx.meter_gain = (mic, pre); // TX-12.5
-        let freq = self.tx.cal.as_ref().map_or(freq, |c| c.tx_word(freq)); // CAL-12: the factory crystal trim
+        let freq = self.tx.cal.as_ref().map_or(freq, |c| c.tx_word(freq, self.xtrim)); // CAL-12: the crystal trims
         // SND-15.1: 0 8 8 6 and 0 8 8 7 on the mic's voice (the chip keeps the high-pass in with a sub-tone,
         // `radio_chip::tx_setup`); a data key-up keeps stock's filters
         radio_chip::TxSetup { freq, narrow, tone, tone_dev, mic, pre, voice_off: if data { 0 } else { self.tx_af_off } }

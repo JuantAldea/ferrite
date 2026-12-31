@@ -83,6 +83,10 @@ pub enum RadioCmd {
     /// The CTCSS/DCS level sent: 0 low, 1 the calibration's, 2 high (TONE-16, 0 8 8 1; sent at start-up and when
     /// it changes).
     ToneLevel(u8),
+    /// The user's crystal trim (CAL-12, 0 9 9 4), in the factory trim's units ([`crate::xtrim::units`]): added to it in
+    /// every word the BK4829s get, receive and transmit. Sent when it isn't 0 at start-up and when it changes; taken
+    /// between transmissions.
+    CrystalTrim(i16),
     /// The transmit timeout in seconds, 30-600 (TX-30, 0 8 1; sent at start-up and when it changes): the UI
     /// unkeys at it, the Radio task's sequencer 5 s later as the backstop.
     TxTimeout(u16),
@@ -182,6 +186,8 @@ pub enum RadioCmd {
     ToneSearch { slot: u8, on: bool },
     /// The frequency counter (TSRCH-6).
     Counter(bool),
+    /// The radio's clock measured from TETRA stations (0 9 9 4, [`crate::tetra`]); it only receives.
+    Clock(crate::tetra::Job),
     /// MODE-3: the UI still wants the exclusive mode running (sent at least every [`crate::lease::RENEW_MS`]
     /// while one runs); without it for [`crate::lease::WINDOW_MS`] the Radio task stops the mode itself.
     Lease,
@@ -1015,7 +1021,10 @@ pub enum ModeLive {
     /// ACARS (ACARS-11): the frequency the VHF chip listens on (0: none can: no VHF chip, or keyed), its level (dBm)
     /// and squelch.
     Acars { freq: Freq10, rssi: i16, open: bool },
+    /// The clock being measured, or the measurement's end (0 9 9 4).
+    Clock(crate::tetra::Shown),
 }
+const _: () = assert!(core::mem::size_of::<crate::tetra::Shown>() <= SCOPE_BARS, "no bigger than the band scope's bars");
 
 /// The SI4732's receive settings from the UI (BCR-32, HF-35; decision 292), packed to keep [`RadioCmd`] small.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

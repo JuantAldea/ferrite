@@ -66,9 +66,10 @@ impl SqCal {
     }
 
     /// CAL-12: the REG_38/39 word for receiving on `f`, the factory crystal trim applied as stock applies it (both
-    /// chips, every receive set-up and the scope's points). The squelch tables and every check take `f` itself.
-    pub fn rx_word(&self, f: Freq10) -> Freq10 {
-        crate::txcal::trimmed(f, self.trim)
+    /// chips, every receive set-up and the scope's points), with the user's added (`user`, [`crate::xtrim::units`]; 0
+    /// for none). The squelch tables and every check take `f` itself.
+    pub fn rx_word(&self, f: Freq10, user: i16) -> Freq10 {
+        crate::txcal::with_user(f, self.trim, user)
     }
 
     /// The factory trim taken (0 for none): a change retunes the chips.
@@ -188,18 +189,19 @@ mod tests {
         assert_eq!(c, SqCal::DEFAULT);
         assert_eq!(c.regs(mhz(446), 4), (0x5B59, 0x2A28), "open 0x5F - 4, close 0x5D - 4");
         assert_eq!(c.regs(mhz(190), 4), (0x5D5B, 0x2B29), "180-200: the default 175 MHz offset, 2");
-        assert_eq!(c.rx_word(mhz(446)), mhz(446), "no trim");
+        assert_eq!(c.rx_word(mhz(446), 0), mhz(446), "no trim");
     }
 
     /// CAL-12 (decision 222): the factory trim on receive, within ±20 ppm, under the marker on a programmed sector;
     /// none on both radios (marker 0xFF), none over 20 ppm (TX locks then, CAL-6).
     #[test]
     fn receive_trim() {
-        assert_eq!(factory().rx_word(mhz(146) + 52_000), mhz(146) + 52_000, "both radios: no marker");
+        assert_eq!(factory().rx_word(mhz(146) + 52_000, 0), mhz(146) + 52_000, "both radios: no marker");
         let mut b = [0x00u8; READ_LEN];
         b[0x21B..0x21E].copy_from_slice(&[0xA0, 0x64, 0x00]); // k = +100
         let c = SqCal::parse(&b);
-        assert_eq!((c.trim(), c.rx_word(mhz(435) + 50_000)), (100, mhz(435) + 50_000 + 100));
+        assert_eq!((c.trim(), c.rx_word(mhz(435) + 50_000, 0)), (100, mhz(435) + 50_000 + 100));
+        assert_eq!(c.rx_word(mhz(435) + 50_000, -300), mhz(435) + 50_000 - 200, "the user's added to it");
         b[0x21C..0x21E].copy_from_slice(&2000i16.to_le_bytes());
         assert_eq!(SqCal::parse(&b).trim(), 0, "46 ppm: invalid, untrimmed");
         b[0xE0] = 0xFF;

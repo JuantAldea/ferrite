@@ -728,6 +728,14 @@ pub trait Data {
     fn set_aprs_cfg(&self, _cfg: &AprsCfg) -> bool {
         false
     }
+    /// CAL-17: the user's crystal trim (0 9 9 4), tenths of a ppm ([`ferrite_core::xtrim`]); 0 for none.
+    fn crystal_trim(&self) -> i16 {
+        0
+    }
+    /// The same changed: kept in RAM at once, saved a moment later. False: not kept here.
+    fn set_crystal_trim(&self, _tenths: i16) -> bool {
+        false
+    }
     /// APRS-59: the packets heard lately, every kind, in RAM (None: not kept here).
     fn traffic(&self) -> Option<&crate::aprs_traffic::Traffic> {
         None

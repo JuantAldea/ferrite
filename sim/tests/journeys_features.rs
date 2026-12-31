@@ -475,3 +475,64 @@ fn fox_hunt() {
     r.press(Key::Exit).wait(200);
     assert_ne!(r.screen(), "Fox hunt");
 }
+
+/// The crystal trim (MENU 0 9 9 4; CAL-12, CAL-17, CAL-18) from the knob to the next power-on: set, it goes to the Radio
+/// task at once; after the power switch the Radio task gets it again by itself; at 0 it is never mentioned.
+#[test]
+fn crystal_trim_survives_a_power_cycle() {
+    let told = |r: &mut Radio| r.take_cmds().iter().filter_map(|c| if let RadioCmd::CrystalTrim(k) = c { Some(*k) } else { None }).collect::<Vec<_>>();
+    let cycle = |r: &mut Radio| {
+        r.event(Event::PowerSwitch);
+        r.wait(3000);
+        r.take_cmds();
+        r.event(Event::PowerSwitch);
+        r.wait(4000);
+        r.expect_screen("Home");
+    };
+    let mut r = Radio::new();
+    assert_eq!(told(&mut r), []);
+    r.menu("0 9 9 4").knob(-18);
+    r.expect_text("-1.8").expect_text("ppm");
+    assert_eq!(told(&mut r).last(), Some(&-78));
+    cycle(&mut r);
+    assert_eq!(told(&mut r), [-78], "at power-on, once");
+    r.menu("0 9 9 4").expect_text("-1.8");
+    r.press(Key::Hash);
+    r.expect_text("0.0");
+    assert_eq!(told(&mut r), [0]);
+    cycle(&mut r);
+    assert_eq!(told(&mut r), [], "0 again: as without one");
+}
+
+/// The crystal trim's check (MENU 0 9 9 4, OK) from the keys alone, among the simulator's stations, its clock 1.81 ppm
+/// fast: it finds them, measures them, and says 1.8; OK sets that and looks at the same stations again: it works. It is
+/// there after the power switch; checked again,
+/// it finds what is left, and nothing better to set.
+#[test]
+fn crystal_trim_measured_and_set() {
+    let mut r = Radio::new();
+    r.menu("0 9 9 4").press(Key::Menu).wait(1000);
+    r.expect_text("Looking: 39").expect_text("It only listens");
+    r.wait(8000);
+    r.expect_text("Looking: ").expect_text("392.0000").expect_text("Signal");
+    r.wait(57_000);
+    r.expect_text("Round 1 of 2").expect_text("So far 1.8").expect_text("Good").expect_text("392.0000");
+    assert!(r.sim.app().backlight_duty() > 0, "lit without a key");
+    r.wait(70_000);
+    r.expect_text("1.8").expect_text("ppm fast, \u{b1}0.").expect_text("Trim -1.8 (0.0 now)");
+    r.press(Key::Menu).wait(200);
+    r.expect_text("Trim set").expect_text("Same stations again");
+    r.wait(60_000);
+    r.expect_text("The trim works").expect_text("Moved -1.").expect_text(", now ");
+    r.press(Key::Exit).wait(200);
+    r.expect_text("-1.8");
+    r.event(Event::PowerSwitch);
+    r.wait(3000);
+    r.event(Event::PowerSwitch);
+    r.wait(4000);
+    r.menu("0 9 9 4").expect_text("-1.8");
+    r.press(Key::Menu).wait(150_000);
+    r.expect_text("0.0").expect_text("The trim is right");
+    r.press(Key::Exit).wait(200);
+    r.expect_text("-1.8");
+}

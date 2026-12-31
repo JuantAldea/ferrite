@@ -7,7 +7,7 @@ impl Radio {
     /// DEC-25: every tick, while 0 4 6 is on (and nothing needs the capture, DEC-25.4: the UI's `cw_wanted`), the
     /// first slot whose squelch is open (the one heard, as the PC's audio, LINK-13.4) goes to the DSP task, which
     /// decodes there: not an AM slot, not while transmitting, not in a mode that has the chips (HF, satellites,
-    /// ACARS, the crossband repeater, the scope, the counter, tone search). Its characters go on that slot's text
+    /// ACARS, the crossband repeater, the scope, the counter, the clock check, tone search). Its characters go on that slot's text
     /// ([`ferrite_core::cwrx::Track`]), published for the card (30 s, or until a new transmission: DEC-25.1); a text finished 5 s after its last character goes to the UI task
     /// ([`crate::chan::CW_DONE`]), which logs a callsign (DEC-25.3).
     pub(super) fn cw_tick(&mut self, now: u32) {
@@ -15,7 +15,7 @@ impl Radio {
         let xb = self.xb.is_some();
         #[cfg(not(feature = "tx"))]
         let xb = false;
-        let mode = self.hf.is_some() || self.sat.is_some() || self.acars.is_some() || xb || self.scope.is_some() || self.counter.is_some() || self.tsearch.is_some();
+        let mode = self.hf.is_some() || self.sat.is_some() || self.acars.is_some() || xb || self.scope.is_some() || self.counter.is_some() || self.clock.is_some() || self.tsearch.is_some();
         let want = if !self.cw_on || mode || self.live.tx.keyed {
             CW_NONE
         } else {

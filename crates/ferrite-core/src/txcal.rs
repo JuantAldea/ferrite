@@ -115,10 +115,15 @@ pub fn valid_trim(b: &[u8]) -> i16 {
 }
 
 /// CAL-12: the word REG_38/39 gets for tuning `f` with the crystal trim `k`, stock's formula exactly (0x0801DDD0):
-/// `f + (f / 100) * k / 435500`, a 64-bit product divided rounding toward zero. k = 0 is `f` itself. The user trim
-/// (crystal trim, not built: an idea, decision 276) adds to k when it is.
+/// `f + (f / 100) * k / 435500`, a 64-bit product divided rounding toward zero. k = 0 is `f` itself. The user's trim
+/// (MENU 0 9 9 4) adds to k ([`with_user`]).
 pub fn trimmed(f: Freq10, k: i16) -> Freq10 {
     (f as i64 + (f / 100) as i64 * k as i64 / 435_500) as Freq10
+}
+
+/// CAL-12, CAL-18: the word with the factory's trim and the user's, both within ±20 ppm.
+pub fn with_user(f: Freq10, factory: i16, user: i16) -> Freq10 {
+    trimmed(f, factory + user.clamp(-TRIM_MAX, TRIM_MAX))
 }
 
 /// A BCD byte's value, None if a digit is over 9.
@@ -338,11 +343,12 @@ impl TxCal {
         }
     }
 
-    /// CAL-12, CAL-13: the REG_38/39 word for transmitting on `f`, the factory trim applied; the TX-7 read-back
+    /// CAL-12, CAL-13: the REG_38/39 word for transmitting on `f`, the factory trim and the user's (`user`,
+    /// [`crate::xtrim::units`]; 0 for none) applied; the TX-7 read-back
     /// expects it. The TX checks (windows, region plan, PA row) take `f` itself: the trim corrects the crystal so
     /// that the carrier lands on `f`.
-    pub fn tx_word(&self, f: Freq10) -> Freq10 {
-        trimmed(f, self.trim)
+    pub fn tx_word(&self, f: Freq10, user: i16) -> Freq10 {
+        with_user(f, self.trim, user)
     }
 
     /// TONE-5: the 55 Hz tail's gain, the CTCSS byte as stock sends it (0x0801D078), whatever the Subtone level.
@@ -544,7 +550,7 @@ mod tests {
                 v.push(c.dac(f, power).map_or(0x100, |d| d as u32));
                 v.push(c.bias(f, power) as u32);
             }
-            v.extend([c.in_window(f) as u32, c.tx_word(f)]);
+            v.extend([c.in_window(f) as u32, c.tx_word(f, 0)]);
         }
         for level in 0..=2 {
             v.extend([0u16, 670, 0x8000 | 23].map(|t| c.tone_dev(t, level) as u32));
@@ -938,14 +944,16 @@ mod tests {
     fn factory_trim_applies() {
         let b = sector(GAUGE_DEFAULT);
         assert_eq!(factory_trim(&b), None, "factory default: no marker");
-        assert_eq!(TxCal::read(&b).unwrap().tx_word(mhz(446)), mhz(446));
+        assert_eq!(TxCal::read(&b).unwrap().tx_word(mhz(446), 0), mhz(446));
         let mut b = sector(GAUGE_DEFAULT);
         b[TRIM_AT..TRIM_AT + 3].copy_from_slice(&[0xA0, 0x2C, 0xFF]); // k = -212, about -4.9 ppm
         assert_eq!(factory_trim(&b), Some(-212));
         let c = TxCal::read(&b).unwrap();
         // 446.000 MHz: 44_600_000 + 446_000 * -212 / 435_500 = 44_600_000 - 217 (2.17 kHz low).
-        assert_eq!(c.tx_word(mhz(446)), mhz(446) - 217);
-        assert_eq!(c.tx_word(mhz(146) + 52_000), mhz(146) + 52_000 - 71, "-71.3 rounds toward zero");
+        assert_eq!(c.tx_word(mhz(446), 0), mhz(446) - 217);
+        assert_eq!(c.tx_word(mhz(446), 212), mhz(446), "the user's added: the two cancel");
+        assert_eq!(c.tx_word(mhz(446), i16::MIN), mhz(446) - 1109, "the user's held at 20 ppm");
+        assert_eq!(c.tx_word(mhz(146) + 52_000, 0), mhz(146) + 52_000 - 71, "-71.3 rounds toward zero");
         b[TRIM_AT + 1..TRIM_AT + 3].copy_from_slice(&TRIM_MAX.to_le_bytes());
         assert!(TxCal::read(&b).is_ok(), "20 ppm: the limit is in");
         b[TRIM_AT + 1..TRIM_AT + 3].copy_from_slice(&(-TRIM_MAX - 1).to_le_bytes());

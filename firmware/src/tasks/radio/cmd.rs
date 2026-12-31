@@ -112,6 +112,7 @@ impl Radio {
                 log(b"shutdown: chips off at ms ", now_ms() as u32);
             }
             RadioCmd::Counter(on) => self.counter(on).await,
+            RadioCmd::Clock(job) => self.clock(job).await,
             RadioCmd::Beep { hz, ms } => self.beep(hz, ms).await,
             RadioCmd::PermitPreview => {
                 self.permit_play(false, || false).await;
@@ -231,6 +232,7 @@ impl Radio {
             RadioCmd::SlotOff(m) => self.user_off = m,
             RadioCmd::ScanTx(on) => self.scan_tx = on,
             RadioCmd::ToneLevel(l) => self.tone_level = l.min(2),
+            RadioCmd::CrystalTrim(k) => self.xtrim_next = k,
             RadioCmd::AudioFilters(f) => {
                 #[cfg(feature = "tx")]
                 {

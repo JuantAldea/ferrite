@@ -9,7 +9,7 @@ use crate::{crc16, u16_at, u32_at, SECTOR};
 use ferrite_app::chan::{Channel, Name, ZoneId, NO_ZONE};
 use ferrite_app::data::{Dtmf, Pos, RangePreset, ZoneCfg, DTMF_MEMS};
 use ferrite_app::slot::{band_near, SlotCfg, BANDS, DEFAULT_CFG, SQ_GLOBAL};
-use ferrite_core::layout::{CHANNELS, PAGER_NAMES, PRESETS, ZONES};
+use ferrite_core::layout::{CHANNELS, PAGER_NAMES, PRESETS, TRIMS, ZONES};
 use ferrite_ui::text::Buf;
 
 // ---- channels ----
@@ -451,6 +451,28 @@ pub fn pager_name_encode(n: &ferrite_app::pager::PagerName) -> [u8; PAGER_NAME_L
     b
 }
 
+// ---- the user's trims ----
+
+/// CAL-17: the user's crystal trim, 16 B at the start of [`TRIMS`]: tenths of a ppm (i16), 12 bytes held for the battery
+/// reading's (PWR-14, not built: 0xFF), CRC-16 over the first 14. One record, not two copies in turn: a change goes
+/// through the scratch ring, so a power cut leaves the old one or the new one whole. Never the calibration's sector.
+pub const TRIM_LEN: usize = 16;
+pub const TRIM_ADDR: u32 = TRIMS.start;
+
+/// The trim as stored; 0 when erased, torn (the CRC) or over ±20 ppm (CAL-18).
+pub fn trim_decode(b: &[u8; TRIM_LEN]) -> i16 {
+    let t = u16_at(b, 0) as i16;
+    if crc16(&b[..14]) == u16_at(b, 14) && (-ferrite_core::xtrim::MAX..=ferrite_core::xtrim::MAX).contains(&t) { t } else { 0 }
+}
+
+pub fn trim_encode(tenths: i16) -> [u8; TRIM_LEN] {
+    let mut b = [0xFFu8; TRIM_LEN];
+    b[..2].copy_from_slice(&tenths.to_le_bytes());
+    let c = crc16(&b[..14]);
+    b[14..].copy_from_slice(&c.to_le_bytes());
+    b
+}
+
 pub fn dtmf_encode(m: &Dtmf) -> [u8; DTMF_LEN] {
     let mut b = [0xFFu8; DTMF_LEN];
     b[0] = m.len;
@@ -626,6 +648,32 @@ mod tests {
 
     /// DEC-24: sixteen pager names of 32 B in their own sector, clear of its last 32 bytes; round trip; erased, torn
     /// or out of the rules reads as none.
+    #[test]
+    fn crystal_trim_round_trip() {
+        use ferrite_core::xtrim::MAX;
+        assert_eq!(TRIMS.len() as u32, SECTOR, "a sector to itself");
+        const { assert!(ferrite_core::layout::CALIBRATION.start >= TRIMS.end, "apart from the calibration (CAL-17)") };
+        for t in -MAX..=MAX {
+            assert_eq!(trim_decode(&trim_encode(t)), t);
+        }
+        assert_eq!(trim_decode(&[0xFF; TRIM_LEN]), 0, "erased");
+        assert_eq!(trim_decode(&[0; TRIM_LEN]), 0, "zeros");
+        for t in [MAX + 1, -MAX - 1, i16::MAX, i16::MIN] {
+            assert_eq!(trim_decode(&trim_encode(t)), 0, "{t}: over 20 ppm, its CRC good");
+        }
+        let good = trim_encode(-18);
+        for bit in 0..TRIM_LEN * 8 {
+            let mut b = good;
+            b[bit / 8] ^= 1 << (bit % 8);
+            assert_eq!(trim_decode(&b), 0, "bit {bit} wrong: no trim, never another one");
+        }
+        for n in 0..TRIM_LEN {
+            let mut b = [0xFF; TRIM_LEN];
+            b[..n].copy_from_slice(&good[..n]);
+            assert_eq!(trim_decode(&b), 0, "cut after {n} bytes");
+        }
+    }
+
     #[test]
     fn pager_names_round_trip() {
         use ferrite_app::pager::{PagerName, NAMES};

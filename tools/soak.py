@@ -53,7 +53,7 @@ SETTABLE = {
     "0 7 1 1": ("Dark", "Daylight", "Night red", "Cyberpunk", "Colour"), "0 7 2": ("Watch", "Single + scope", "Watch + activity"),
     "0 7 3 1": ("Bars", "dBm"), "0 7 4 1": ("5 s", "10 s", "1 min", "Never"), "0 7 4 4": ("Keys", "Keys and RX"),
     "0 7 4 6": ("On", "Off"), "0 7 7 1": ("Off", "Level 1", "Level 2", "Level 3"), "0 7 7 2": ("Off", "On", "Auto"),
-    "0 9 2 1": ("On", "Off"), "0 9 5": ("Chip", "Software"), "0 9 9 3": ("Dynamic", "Fixed"), "0 9 9 4": ("On", "Off"),
+    "0 9 2 1": ("On", "Off"), "0 9 5": ("Chip", "Software"), "0 9 9 3": ("Dynamic", "Fixed"), "0 9 9 5": ("On", "Off"),
 }
 CMDS = re.compile(r"^(set 0 [\d ]+ .+|slot( [ABC]( .+)?)?|get.*|dump|sat|xb( start| stop)?|gps|ui radio|help|ch \d+|zone \d+|choices .+|lcd|crash (fault|hang))$")
 # Pages to open and only move on: (keys from home, the keys safe there). On a settings group the knob and the side

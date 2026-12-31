@@ -63,6 +63,8 @@ enum Fake {
     Scope { centre: Freq10, step: u16, n: u8, dwell: u8, t0: f32, listen: Freq10, tl: f32 },
     Tone { t0: f32 },
     Counter { t0: f32 },
+    /// The clock's check ([`FakeRadio::clock`]).
+    Clock,
     /// FM broadcast, tuned (or a seek landed) at t0 s: the station name comes 0.4 s in, the radio text once
     /// complete, 1.5 s in (BCR-30).
     Fm { t0: f32 },
@@ -139,6 +141,10 @@ pub struct FakeRadio {
     active: u8,
     last_step: f32,
     mode: Fake,
+    clock: Option<crate::fakeclock::FakeClock>,
+    clock_kept: ferrite_core::tetra::Kept,
+    /// The crystal trim ([`RadioCmd::CrystalTrim`]), ppm.
+    trim: f32,
     /// The scope's bars and dwell ([`RadioCmd::ScopeCfg`]).
     scope_cfg: (u8, u8),
     /// Each slot's power level (0 Low, 1 Mid, 2 High; 3 = HF mode), for the duty limit's weighting (TX-38).
@@ -235,6 +241,9 @@ impl FakeRadio {
             active: 0,
             last_step: 0.0,
             mode: Fake::Off,
+            clock: None,
+            clock_kept: ferrite_core::tetra::Kept::NONE,
+            trim: 0.0,
             scope_cfg: (60, 10),
             power: [2; 4],
             sq0: 0,
@@ -439,6 +448,12 @@ impl FakeRadio {
                 }
             }
             RadioCmd::ToneSearch { on, .. } => self.set(if on { Fake::Tone { t0: self.now } } else { Fake::Off }),
+            RadioCmd::Clock(job) => {
+                self.clock_kept = self.clock.as_ref().and_then(|c| c.kept()).unwrap_or(self.clock_kept);
+                self.clock = crate::fakeclock::FakeClock::new(self.ms(), job, &self.clock_kept);
+                self.set(if self.clock.is_some() { Fake::Clock } else { Fake::Off });
+            }
+            RadioCmd::CrystalTrim(k) => self.trim = k as f32 / 43.55,
             RadioCmd::Counter(on) => self.set(if on { Fake::Counter { t0: self.now } } else { Fake::Off }),
             RadioCmd::Broadcast(BroadcastCmd::Fm(f)) => {
                 self.fm = f;
@@ -611,6 +626,10 @@ impl FakeRadio {
                 ModeLive::Scope { centre, bars, n: n as u8, sweeps: ((tt - t0) * rate) as u8, listen, open }
             }
             Fake::Tone { t0 } => ModeLive::Probe { freq: 0, rssi: -84, tone: if t - t0 > 2.5 { 1000 } else { 0 } },
+            Fake::Clock => {
+                let (now, trim, quiet) = (self.ms(), self.trim, self.quiet);
+                self.clock.as_mut().map_or(ModeLive::Off, |c| ModeLive::Clock(c.step(now, trim, quiet)))
+            }
             Fake::Counter { t0 } => {
                 let p = (t - t0) % 6.0;
                 let (freq, rssi) = if p < 1.0 { (0, -127) } else if p < 3.0 { (mhz(147) + 15_000, -42) } else if p < 4.5 { (mhz(446) + 6_250, -51) } else { (mhz(146) + 94_000, -58) };
