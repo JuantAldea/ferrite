@@ -1,4 +1,5 @@
-//! `gps rate` (a bench test, `ferrite_core::gpsclock::bits`): when each byte from the GPS module came, by the radio's own clock.
+//! When each byte from the GPS module came, by the radio's own clock (`ferrite_core::gpsclock::bits`): for the crystal trim's
+//! check against GPS (MENU 0 9 9 4) and the bench's `gps rate`.
 //!
 //! - **The interrupt's time:** the UART's receive interrupt comes in the middle of a byte's stop bit. It notes the
 //!   microsecond counter (TMR7) and the time driver's count (TMR3, for gaps longer than the 65 ms the first one spans).

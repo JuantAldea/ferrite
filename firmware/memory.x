@@ -158,7 +158,7 @@ SECTIONS
     *(.text.*12ferrite_core3sat*);
     *(.text.*7ferrite3sat*);
     *(.text.*8gpspower*);
-    /* The clock measured against GPS (the bench's `gps rate`): the GPS task's sums; the UART interrupt's
+    /* The clock measured against GPS (0 9 9 4, the bench's `gps rate`): the GPS task's sums; the UART interrupt's
      * part and the DSP task's are inlined there, in the fast flash. */
     *(.text.*8gpsclock*);
     *(.text.*8gpsstamp*);
@@ -172,6 +172,8 @@ SECTIONS
     *(.text.__aeabi_d*);
     *(.text.__aeabi_*2d);
     *(.text.__aeabi_f2lz);
+    /* The crystal trim's units and steps (CAL-12): a screen's, when it changes or is asked. */
+    *(.text.*12ferrite_core5xtrim*);
     *(.text.*7ferrite5debug3gga*);
     /* Helpers only the UI task uses: the SSB patch check's SHA-256, `str` search (entry::commit) and UTF-8
      * checks, the frequency formatter. */
@@ -218,8 +220,8 @@ SECTIONS
     /* The band scope's and home strip's step (SCOPE-4, MODE-5): once a point, at least 2 ms apart, the Radio
      * task's; the BK4829 writes it calls stay fast. */
     *(.text.*5Radio10scope_tick*);
-    /* The clock measured from TETRA stations (0 9 9 4): a level read once a 10 ms tick, and little else; the Radio
-     * task's, never from an interrupt. */
+    /* The clock measured from TETRA stations (0 9 9 4): a level read once a 10 ms tick, and little else; or against GPS,
+     * the chip's tone kept on. The Radio task's, never from an interrupt. */
     *(.text.*12ferrite_core5tetra*);
     *(.text.*5tasks5radio5clock*);
     *(.text.*5Radio9clock_cmd*);

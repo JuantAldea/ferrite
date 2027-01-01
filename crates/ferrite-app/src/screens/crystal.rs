@@ -3,13 +3,20 @@
 //! to 0; it is heard at once and saved a moment later. Under the value, how far it moves the active slot. It never
 //! touches the factory calibration, and the FM broadcast and HF receiver, another chip, doesn't use it.
 //!
-//! OK there measures the clock ([`ferrite_core::tetra`], the Radio task's `Clock` mode) from the TETRA stations it hears:
-//! the page of [`check`], with every station it uses, its level, its state and the error by it alone, then the result to
-//! two decimals. The trim it asks for is that error rounded to the nearest 0.1 ppm; it is only set by a second OK, which
-//! then has the same stations measured again: whether they moved by as much as the trim, and what is left.
+//! OK there asks what to measure the clock by ([`from`]), then does (the Radio task's `Clock` mode), on the page of
+//! [`check`]; the result has two decimals, the trim it asks for is that rounded to the nearest 0.1 ppm, and it is only set
+//! by another OK.
+//!
+//! - **GPS** ([`gps`], [`ferrite_core::gpsclock`]): every minute it timed, the chip's part and GPS's, and what they add up to. It
+//!   can't see a trim, so the one in use is counted in, and the page says what is left once another is set. The radio is
+//!   put down outside meanwhile: the display may go dark, and it isn't switched off.
+//! - **TETRA** ([`tetra`], [`ferrite_core::tetra`]): every station it uses, its level, its state and the error by it alone. Once the
+//!   trim is set it measures the same stations again: whether they moved by as much as the trim, and what is left.
 
 pub(crate) mod check;
-mod tetra;
+mod from;
+pub(crate) mod gps;
+pub(crate) mod tetra;
 
 pub(crate) use check::{follow, Check};
 
@@ -36,13 +43,15 @@ use ufmt::uwrite;
 pub enum Page {
     #[default]
     Trim,
+    /// What to measure by.
+    From,
     Check,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Crystal {
     pub page: Page,
-    /// On the check's page: the first station shown, where they don't all fit.
+    /// The row picked; on the check's page the first station or minute shown, where they don't all fit.
     pub top: u8,
 }
 
@@ -109,7 +118,7 @@ fn key(app: &mut App, e: KeyEvent) {
         (Key::Up, Short | Repeat) => set(app, t + 10),
         (Key::Down, Short | Repeat) => set(app, t - 10),
         (Key::Hash, Short) => set(app, 0),
-        (Key::Menu, Short) => check::start(app, Job::Measure),
+        (Key::Menu, Short) => app.screen = Screen::Crystal(from::PAGE),
         (Key::Exit, Short) => app.back(),
         _ => {}
     }
@@ -146,7 +155,7 @@ impl View for Crystal {
         b.set(b"Trim"); // 8 or fewer, and beside the mail badge in large text (SBAR-5)
     }
 
-    /// (The check takes two minutes, and its list stays until you leave it.)
+    /// (The check takes minutes, and its list stays until you leave it.)
     fn timeout(self) -> Option<u32> {
         (self.page != Page::Check).then_some(MENU_TIMEOUT_MS)
     }
@@ -154,6 +163,7 @@ impl View for Crystal {
     fn key(self, app: &mut App, e: KeyEvent, _: &impl ChannelStore) {
         match self.page {
             Page::Trim => key(app, e),
+            Page::From => from::key(self, app, e),
             Page::Check => check::key(self, app, e),
         }
     }
@@ -161,6 +171,7 @@ impl View for Crystal {
     fn knob(self, app: &mut App, d: i32, _: &impl ChannelStore) {
         match self.page {
             Page::Trim => set(app, app.trim.tenths as i32 + d),
+            Page::From => from::go(self, app, d),
             Page::Check => check::scroll(self, app, d),
         }
     }
@@ -168,6 +179,7 @@ impl View for Crystal {
     fn render(self, app: &mut App, lcd: &mut impl Panel, _: &Cx<impl ChannelStore>) {
         match self.page {
             Page::Trim => render(app, lcd),
+            Page::From => from::render(self, app, lcd),
             Page::Check => check::render(self, app, lcd),
         }
     }
@@ -175,6 +187,7 @@ impl View for Crystal {
     fn hints(self, app: &App) -> Hints {
         match self.page {
             Page::Trim => hints!("OK" "Measure", "Knob" "0.1", "#" "Zero"),
+            Page::From => hints!("OK" "Start", UD "Move", "BACK" "Back"),
             Page::Check => check::hints(app),
         }
     }

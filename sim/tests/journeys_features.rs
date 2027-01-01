@@ -511,7 +511,7 @@ fn crystal_trim_survives_a_power_cycle() {
 #[test]
 fn crystal_trim_measured_and_set() {
     let mut r = Radio::new();
-    r.menu("0 9 9 4").press(Key::Menu).wait(1000);
+    r.menu("0 9 9 4").press(Key::Menu).press(Key::Digit(2)).wait(1000);
     r.expect_text("Looking: 39").expect_text("It only listens");
     r.wait(8000);
     r.expect_text("Looking: ").expect_text("392.0000").expect_text("Signal");
@@ -531,8 +531,53 @@ fn crystal_trim_measured_and_set() {
     r.event(Event::PowerSwitch);
     r.wait(4000);
     r.menu("0 9 9 4").expect_text("-1.8");
-    r.press(Key::Menu).wait(150_000);
+    r.press(Key::Menu).press(Key::Digit(2)).wait(150_000);
     r.expect_text("0.0").expect_text("The trim is right");
     r.press(Key::Exit).wait(200);
     r.expect_text("-1.8");
+}
+
+/// The same against GPS, without a computer or a station: OK, OK, the radio put down for some minutes, dark by then, and OK
+/// sets what it found. It is there after the power switch, and another run finds it right. Without a fix it gives up after
+/// 20 minutes, and the trim stays.
+#[test]
+fn crystal_trim_measured_by_gps() {
+    if !ferrite_core::model::GPS_CLOCK {
+        return;
+    }
+    let mut r = Radio::new();
+    r.menu("0 9 9 4").press(Key::Menu).wait(200);
+    r.expect_text("Measure by").expect_text("GPS").expect_text("TETRA");
+    r.press(Key::Menu).wait(1000);
+    r.expect_text("Waiting for GPS").expect_text("Leave it under open");
+    r.wait(45_000);
+    r.expect_text("Minute 1 of 3");
+    r.wait(140_000);
+    assert_eq!(r.sim.app().backlight_duty(), 0, "dark as usual");
+    r.wait(50_000);
+    r.press(Key::Star).wait(200);
+    r.expect_text("1.81 ppm fast").expect_text("Trim -1.8 (0.0 now)").expect_text("+1.8");
+    r.press(Key::Menu).wait(200); // (-1.8 is a whole tuning step: -1.791 ppm)
+    r.expect_text("The trim is right").expect_text("0.02 ppm fast").expect_text("Worked out with your");
+    r.press(Key::Exit).wait(200);
+    r.expect_text("-1.8");
+    r.event(Event::PowerSwitch);
+    r.wait(3000);
+    r.event(Event::PowerSwitch);
+    r.wait(4000);
+    r.menu("0 9 9 4").expect_text("-1.8");
+    r.press(Key::Menu).press(Key::Menu).wait(240_000);
+    r.press(Key::Star).wait(200);
+    r.expect_text("The trim is right").expect_text("0.02 ppm fast");
+
+    let mut r = Radio::new();
+    r.sim.radio_mut().quiet = true; // no fix
+    r.menu("0 9 9 4").press(Key::Menu).press(Key::Menu).wait(19 * 60_000);
+    r.press(Key::Star).wait(200);
+    r.expect_text("Waiting for GPS");
+    r.wait(70_000);
+    r.press(Key::Star).wait(200);
+    r.expect_text("No result").expect_text("No steady GPS fix");
+    r.press(Key::Exit).wait(200);
+    r.expect_text("0.0");
 }

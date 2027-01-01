@@ -399,13 +399,11 @@ pub fn meter_report() -> ferrite_core::rxmeter::Report {
     METER.lock(|m| m.get())
 }
 
-/// `gps rate` (a bench test): the tone's blocks for the GPS task, 0.6 s of them (it looks every 50 ms).
-#[cfg(feature = "bench")]
+/// The clock's check against GPS: the tone's blocks for the GPS task, 0.6 s of them (it looks every 50 ms).
 pub static TONE: embassy_sync::channel::Channel<M, ferrite_core::gpsclock::chip::Block, 32> = embassy_sync::channel::Channel::new();
 
-/// A capture half mixed with the tone, in a frame of its own as [`meter_half`]. A block there is no room for is lost,
-/// and its number shows it.
-#[cfg(feature = "bench")]
+/// A capture half mixed with the tone, in a frame of its own as `meter_half`. A block there is no room for is lost, and
+/// its number shows it.
 #[inline(never)]
 fn tone_half(t: &mut ferrite_core::gpsclock::chip::Mix, base: usize) {
     for s in &audio::ADC_BUF[base..base + BLOCK_IN] {
@@ -576,12 +574,10 @@ pub async fn task() {
     let mut lvl = (0u16, 0u16);
     let mut halves = 0u32;
     // TERM-44 (decision 315): the bench's receive level meter, on ADC1's 48 kHz samples ahead of `dec`
-    #[cfg_attr(not(feature = "bench"), allow(unused_mut))]
     let mut meter_on = false;
     #[cfg(feature = "bench")]
     let mut meter: Option<ferrite_core::rxmeter::Meter> = None;
-    // `gps rate`: the chip's tone timed, likewise on the 48 kHz samples
-    #[cfg(feature = "bench")]
+    // the clock's check against GPS: the chip's tone timed, likewise on the 48 kHz samples
     let mut tone: Option<ferrite_core::gpsclock::chip::Mix> = None;
     // PWR-26.9: the APRS slot's squelch (the Radio task's), and the halves left of the capture's tail once it shut
     let (mut sq, mut tail) = (false, 0u32);
@@ -624,10 +620,11 @@ pub async fn task() {
                         meter = on.then_some(ferrite_core::rxmeter::FRESH);
                         meter_on = on || tone.is_some();
                     }
-                    #[cfg(feature = "bench")]
                     DspCmd::Clock(on) => {
                         tone = on.then_some(ferrite_core::gpsclock::chip::FRESH);
-                        meter_on = on || meter.is_some();
+                        #[cfg(feature = "bench")]
+                        let on = on || meter.is_some();
+                        meter_on = on;
                     }
                     DspCmd::Squelch(open) => {
                         if sq && !open {
@@ -737,7 +734,6 @@ pub async fn task() {
                 if let Some(m) = &mut meter {
                     meter_half(m, base);
                 }
-                #[cfg(feature = "bench")]
                 if let Some(t) = &mut tone {
                     tone_half(t, base);
                 }

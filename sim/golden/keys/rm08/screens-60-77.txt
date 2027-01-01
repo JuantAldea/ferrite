@@ -832,7 +832,7 @@ knob +1    -> =
 knob -1    -> =
 
 ## 77 D8a Crystal trim
-MENU       -> = | Clock(Measure)
+MENU       -> =
 BACK       -> Home | VoxScreen(true)
 UP         -> = | CrystalTrim(44)
 DOWN       -> = | CrystalTrim(-44)

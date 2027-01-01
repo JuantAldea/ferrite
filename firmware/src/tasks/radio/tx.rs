@@ -79,9 +79,8 @@ impl Radio {
 
     /// A key-up's steps carried out; false when the chip's read-back failed (TX-7): the path is back to safe then.
     pub(super) async fn key_run(&mut self, st: &Steps) -> bool {
-        #[cfg(feature = "bench")]
         if self.clock_tone.is_some() {
-            self.clock_tone_key(); // `gps rate`'s tone is never transmitted
+            self.clock_tone_key(); // the clock check's tone is never transmitted
         }
         self.run(st).await;
         if self.tx.fault {

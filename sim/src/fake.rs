@@ -142,6 +142,7 @@ pub struct FakeRadio {
     last_step: f32,
     mode: Fake,
     clock: Option<crate::fakeclock::FakeClock>,
+    clock_gps: Option<crate::fakeclock::FakeGps>,
     clock_kept: ferrite_core::tetra::Kept,
     /// The crystal trim ([`RadioCmd::CrystalTrim`]), ppm.
     trim: f32,
@@ -243,6 +244,7 @@ impl FakeRadio {
             mode: Fake::Off,
             clock: None,
             clock_kept: ferrite_core::tetra::Kept::NONE,
+            clock_gps: None,
             trim: 0.0,
             scope_cfg: (60, 10),
             power: [2; 4],
@@ -451,7 +453,8 @@ impl FakeRadio {
             RadioCmd::Clock(job) => {
                 self.clock_kept = self.clock.as_ref().and_then(|c| c.kept()).unwrap_or(self.clock_kept);
                 self.clock = crate::fakeclock::FakeClock::new(self.ms(), job, &self.clock_kept);
-                self.set(if self.clock.is_some() { Fake::Clock } else { Fake::Off });
+                self.clock_gps = (job == ferrite_core::tetra::Job::Gps).then(|| crate::fakeclock::FakeGps::new(self.ms()));
+                self.set(if job != ferrite_core::tetra::Job::Off { Fake::Clock } else { Fake::Off });
             }
             RadioCmd::CrystalTrim(k) => self.trim = k as f32 / 43.55,
             RadioCmd::Counter(on) => self.set(if on { Fake::Counter { t0: self.now } } else { Fake::Off }),
@@ -628,7 +631,11 @@ impl FakeRadio {
             Fake::Tone { t0 } => ModeLive::Probe { freq: 0, rssi: -84, tone: if t - t0 > 2.5 { 1000 } else { 0 } },
             Fake::Clock => {
                 let (now, trim, quiet) = (self.ms(), self.trim, self.quiet);
-                self.clock.as_mut().map_or(ModeLive::Off, |c| ModeLive::Clock(c.step(now, trim, quiet)))
+                match (&mut self.clock_gps, &mut self.clock) {
+                    (Some(c), _) => ModeLive::ClockGps(c.step(now, quiet)),
+                    (_, Some(c)) => ModeLive::Clock(c.step(now, trim, quiet)),
+                    _ => ModeLive::Off,
+                }
             }
             Fake::Counter { t0 } => {
                 let p = (t - t0) % 6.0;
@@ -751,7 +758,7 @@ impl FakeRadio {
             return;
         }
         // Carriers where each slot is tuned now.
-        let quiet = self.quiet;
+        let quiet = self.quiet || matches!(self.mode, Fake::Clock); // (the clock's check has the receiver: every slot closed)
         let sq0 = self.sq0;
         let forced = self.carrier_on;
         let fox = self.fox;

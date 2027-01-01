@@ -186,7 +186,8 @@ pub enum RadioCmd {
     ToneSearch { slot: u8, on: bool },
     /// The frequency counter (TSRCH-6).
     Counter(bool),
-    /// The radio's clock measured from TETRA stations (0 9 9 4, [`crate::tetra`]); it only receives.
+    /// The radio's clock measured (0 9 9 4): from TETRA stations ([`crate::tetra`]), or against GPS ([`crate::gpsclock`]); it
+    /// only receives.
     Clock(crate::tetra::Job),
     /// MODE-3: the UI still wants the exclusive mode running (sent at least every [`crate::lease::RENEW_MS`]
     /// while one runs); without it for [`crate::lease::WINDOW_MS`] the Radio task stops the mode itself.
@@ -408,8 +409,8 @@ pub enum DspCmd {
     /// TERM-44 (decision 315, a bench test): the receive level meter on (zeroed) or off; the capture runs for it too.
     /// Only a bench build sends it.
     Meter(bool),
-    /// `gps rate` (a bench test): the chip's tone timed (`crate::gpsclock::chip`, afresh) or not; the capture runs for it
-    /// too. Only a bench build sends it.
+    /// The chip's tone timed ([`crate::gpsclock::chip`], afresh) or not, for the clock's check against GPS; the capture runs for
+    /// it too.
     Clock(bool),
     /// PWR-26.9: the APRS slot's squelch (SQL-19) opened or closed: the AFSK decoder captures only while it is
     /// open and for [`SQ_TAIL_MS`] after, so the core rests at 24 MHz between packets.
@@ -1040,8 +1041,11 @@ pub enum ModeLive {
     Acars { freq: Freq10, rssi: i16, open: bool },
     /// The clock being measured, or the measurement's end (0 9 9 4).
     Clock(crate::tetra::Shown),
+    /// ... against GPS.
+    ClockGps(crate::gpsclock::Shown),
 }
 const _: () = assert!(core::mem::size_of::<crate::tetra::Shown>() <= SCOPE_BARS, "no bigger than the band scope's bars");
+const _: () = assert!(core::mem::size_of::<crate::gpsclock::Shown>() <= SCOPE_BARS);
 
 /// The SI4732's receive settings from the UI (BCR-32, HF-35; decision 292), packed to keep [`RadioCmd`] small.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

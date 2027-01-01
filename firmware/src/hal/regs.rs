@@ -52,7 +52,6 @@ pub const IOMUX_SWJTAG_SWD_ONLY: u32 = 2 << 24; // JTAG off (frees PB3, PB4, PA1
 pub const IOMUX_TMR2_MUX_MASK: u32 = 3 << 8;
 pub const IOMUX_TMR2_MUX_PB3: u32 = 1 << 8;
 /// TMR2_MUX 11: CH2 still on PB3, CH3 on PB10 and CH4 on PB11 (`gpsstamp`).
-#[cfg(feature = "bench")]
 pub const IOMUX_TMR2_MUX_PB3_PB11: u32 = 3 << 8;
 
 // USART / UART

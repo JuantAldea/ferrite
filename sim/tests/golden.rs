@@ -183,14 +183,17 @@ fn setup_pages_match_their_goldens() {
 }
 
 /// The crystal trim measured (MENU 0 9 9 4, OK) with a clock 1.81 ppm fast: the signals as they are found, the
-/// stations being measured, the result, and the second look once the trim is set. The jump list reaches only the
+/// stations being measured, the result, and the second look once the trim is set. And against GPS: the wait for a fix, the
+/// minutes, the result, and what is left once the trim is set. The jump list reaches only the
 /// trim by hand.
 #[test]
 fn crystal_trim_pages_match_their_goldens() {
     use ferrite_core::keys::Key;
     let mut r = Radio::new();
     let mut failures = Vec::new();
-    r.menu("0 9 9 4").press(Key::Menu).wait(16_000).expect_text("Looking: ").expect_text("Signal");
+    r.menu("0 9 9 4").press(Key::Menu).wait(200).expect_text("Measure by");
+    failures.extend(check("crystal-by", &r.sim.screen_rgb()));
+    r.press(Key::Digit(2)).wait(16_000).expect_text("Looking: ").expect_text("Signal");
     failures.extend(check("crystal-looking", &r.sim.screen_rgb()));
     r.wait(50_000).expect_text("Round 1 of 2");
     failures.extend(check("crystal-measuring", &r.sim.screen_rgb()));
@@ -200,6 +203,18 @@ fn crystal_trim_pages_match_their_goldens() {
     failures.extend(check("crystal-again", &r.sim.screen_rgb()));
     r.wait(35_000).expect_text("The trim works");
     failures.extend(check("crystal-works", &r.sim.screen_rgb()));
+    if ferrite_core::model::GPS_CLOCK {
+        r.press(Key::Exit).wait(200).press(Key::Hash).press(Key::Menu).press(Key::Menu).wait(20_000).expect_text("Waiting for GPS");
+        failures.extend(check("crystal-gps-waiting", &r.sim.screen_rgb()));
+        r.press(Key::Exit).wait(200).press(Key::Menu).press(Key::Menu).wait(190_000);
+        r.press(Key::Star).wait(200).expect_text("Minute 3 of 3").expect_text("So far 1.81 ppm fast"); // (dark by then: any key lights it)
+        failures.extend(check("crystal-gps-minutes", &r.sim.screen_rgb()));
+        r.wait(50_000);
+        r.press(Key::Star).wait(200).expect_text("Trim -1.8 (0.0 now)");
+        failures.extend(check("crystal-gps-result", &r.sim.screen_rgb()));
+        r.press(Key::Menu).wait(200).expect_text("The trim is right");
+        failures.extend(check("crystal-gps-set", &r.sim.screen_rgb()));
+    }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 

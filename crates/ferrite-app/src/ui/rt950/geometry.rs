@@ -272,6 +272,8 @@ pub(crate) mod crystal {
     pub(crate) const MOVED: (i32, i32, i32) = (120, 138, 133);
     /// The help box's height, above the hint bar.
     pub(crate) const HELP_H: i32 = 48;
+    /// What to measure by: the first row's top, a row's height.
+    pub(crate) const FROM: (i32, i32) = (46, 26);
     /// The check's page. The heading and the line under it: top, bottom, baseline; the heading's font; the bar: top, height.
     pub(crate) const HEAD: (i32, i32, i32) = (22, 42, 37);
     pub(crate) const HEAD_F: &Font4 = &TITLE;
@@ -289,6 +291,8 @@ pub(crate) mod crystal {
     pub(crate) const DBM_X: Option<(i32, i32)> = Some((72, 32));
     pub(crate) const STATE_X: (i32, i32) = (118, 66);
     pub(crate) const ERROR_X: (i32, i32) = (186, 46);
+    /// Against GPS, a minute's two parts beside its number and its error.
+    pub(crate) const PARTS_X: Option<[(i32, i32); 2]> = Some([(58, 56), (120, 56)]);
 }
 
 /// screens/map.rs

@@ -1,7 +1,10 @@
 //! The fake radio's clock check (MENU 0 9 9 4): the Radio task's own steps ([`ferrite_core::tetra::Run`]) every 10 ms of
-//! the fake's time, among made-up TETRA stations, by a clock 1.81 ppm fast before the crystal trim.
+//! the fake's time, among made-up TETRA stations, by a clock 1.81 ppm fast before the crystal trim. And against GPS: the
+//! GPS task's steps ([`ferrite_core::gpsclock::Run`]) with a made-up module, whose crystal and the MCU's both drift.
 
 use ferrite_core::freq::{mhz, Freq10};
+use ferrite_core::gpsclock;
+use ferrite_core::gpsclock::minutes::{Entry, Over, SPAN_MS};
 use ferrite_core::tetra::{Do, Job, Kept, Run, Shown};
 
 /// The pretend radio's own error, ppm.
@@ -70,5 +73,51 @@ impl FakeClock {
             self.next = self.next.wrapping_add(10);
         }
         self.run.shown()
+    }
+}
+
+/// Against GPS: when the fix comes, ms.
+const FIX_MS: u32 = 40_000;
+
+pub struct FakeGps {
+    run: gpsclock::Run,
+    began: u32,
+    /// Minutes over.
+    n: u32,
+}
+
+impl FakeGps {
+    pub fn new(now: u32) -> Self {
+        FakeGps { run: gpsclock::Run::new(now), began: now, n: 0 }
+    }
+
+    /// Minute `i`, in ten thousandths of a ppm: the MCU's crystal cools by half a ppm a minute, the module's by a tenth.
+    fn entry(i: u32) -> Entry {
+        let (mcu, gps, off) = (-15_000 + 5_000 * i as i32, -1_000 * i as i32, [-40, 30, 10][i as usize % 3]);
+        Entry {
+            at_s: (i as u16 + 1) * 60,
+            navs: 60,
+            drift: gps * 30,
+            facc: 300,
+            tone: (FAST * 1e4) as i32 - mcu + off,
+            tone_err: 35,
+            bits: gpsclock::DESIGN + mcu - gps,
+            bits_err: 1,
+            edges: true,
+            temp: 250,
+        }
+    }
+
+    /// Every half second up to `now`; `quiet`: no fix.
+    pub fn step(&mut self, now: u32, quiet: bool) -> gpsclock::Shown {
+        let on = now.wrapping_sub(self.began);
+        let into = on.checked_sub(FIX_MS).filter(|_| !quiet);
+        let over = into.is_some_and(|ms| ms / SPAN_MS > self.n).then(|| {
+            self.n += 1;
+            Over::Good(Self::entry(self.n - 1))
+        });
+        let used = if quiet { 0 } else { (on / 5_000).min(9) as u8 };
+        self.run.look(now, over, into.map(|ms| ms % SPAN_MS), used);
+        self.run.shown
     }
 }

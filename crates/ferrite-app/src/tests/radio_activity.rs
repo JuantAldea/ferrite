@@ -1859,6 +1859,7 @@ fn start(t: &mut T, m: Mode) {
         Mode::Clock => {
             t.open(Dest::CrystalTrim);
             t.tap(Key::Menu);
+            t.tap(Key::Digit(2)); // by TETRA
         }
         Mode::Off => {}
     }

@@ -268,6 +268,8 @@ pub fn run(scale: u32) {
     // its check: the stations half way through a round, then the result
     s.press(Key::Hash, 80);
     s.press(Key::Menu, 80);
+    s.save("crystal-by");
+    s.press(Key::Digit(2), 80);
     s.run(68_000);
     s.save("crystal-check");
     s.run(70_000);

@@ -1356,8 +1356,7 @@ pub async fn task() {
         if audio || crate::hal::clock::AUDIO_WAITING.load(Relaxed) != 0 {
             why |= ferrite_core::clocktree::why::AUDIO;
         }
-        // `gps rate` (a bench test) times bytes with the timers at the normal speed
-        #[cfg(feature = "bench")]
+        // the clock timed against GPS: with the timers at the normal speed
         if crate::hal::gpsstamp::on() {
             why |= ferrite_core::clocktree::why::LINK;
         }

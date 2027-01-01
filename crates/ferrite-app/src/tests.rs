@@ -222,7 +222,7 @@ fn ram_is_small() {
     // in what padding there was.
     // The crystal trim (MENU 0 9 9 4: tenths of a ppm, and whether the store is still to be told, 4 bytes): 8 with padding.
     // Its check: the ten stations' lines (12 bytes each), what it is doing or its result, how far it is, and which of its
-    // two looks it is: 152.
+    // two looks it is: 152. (Against GPS, ten minutes of two numbers each take no more, in the same place.)
     let most = 2664 + 680 + 240 + 160 + 8 + 8 + 8 + 88 + 48 + 8 + 48 + 16 + 8 + 8 + 152 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
     assert!(n <= most, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();

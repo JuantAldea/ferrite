@@ -838,10 +838,12 @@ pub enum Job {
     Measure,
     /// The last one's stations again, after the trim was changed by so many tenths of a ppm.
     Again(i16),
+    /// The clock against GPS instead: the GPS task measures it ([`crate::gpsclock`]), with a tone of the chip's.
+    Gps,
 }
 
 impl Job {
-    /// What the screen shows before the first reading.
+    /// What the screen shows before the first reading (of the stations).
     pub const fn shown(self) -> Shown {
         if let Job::Again(_) = self { Shown::AGAIN } else { Shown::START }
     }
@@ -875,10 +877,10 @@ impl Run {
         Run { check: Check::new(rounds), at: None, sum: 0, n: 0 }
     }
 
-    /// The run for a job: none for Off. `kept` is what [`Run::kept`] gave last.
+    /// The run for a job: none for Off, nor for GPS. `kept` is what [`Run::kept`] gave last.
     pub fn job(rounds: u8, job: Job, kept: &Kept) -> Option<Self> {
         match job {
-            Job::Off => None,
+            Job::Off | Job::Gps => None,
             Job::Measure => Some(Run::new(rounds)),
             Job::Again(tenths) => Some(Run { check: Check::again(rounds, kept, tenths as f32 / 10.0), ..Run::new(rounds) }),
         }

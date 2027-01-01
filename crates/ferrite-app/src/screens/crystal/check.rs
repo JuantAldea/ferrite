@@ -1,10 +1,13 @@
 //! The clock's check: its state in the App, and its page: what it is doing, the error so far, how far it is, and its
-//! stations; at the end the result, the trim that puts it right, and what to make of it. What these say is [`tetra`]'s.
+//! stations or minutes; at the end the result, the trim that puts it right, and what to make of it. What these say is
+//! each way's own, [`tetra`]'s or [`gps`]'s; where it stands, the keys and the trim are the same for both.
 
 use super::super::activity::Mode;
 use super::*;
+use crate::text::Txt;
 use ferrite_core::msg::{LiveAll, ModeLive};
-use ferrite_core::tetra::{Shown, State};
+use ferrite_core::tetra::State;
+use ferrite_core::{gpsclock, tetra as stations};
 
 /// Where the check is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -19,6 +22,36 @@ pub enum At {
     Stopped,
 }
 
+/// What the Radio task reports, by the way it measures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    Tetra(stations::Shown),
+    Gps(gpsclock::Shown),
+}
+
+impl Shown {
+    /// Before the job's first report.
+    const fn start(job: Job) -> Shown {
+        if let Job::Gps = job { Shown::Gps(gpsclock::Shown::START) } else { Shown::Tetra(job.shown()) }
+    }
+
+    /// The Radio task's report now, if it is of the same way.
+    fn now(&self, live: &ModeLive) -> Option<Shown> {
+        match (self, live) {
+            (Shown::Tetra(_), ModeLive::Clock(s)) => Some(Shown::Tetra(*s)),
+            (Shown::Gps(_), ModeLive::ClockGps(s)) => Some(Shown::Gps(*s)),
+            _ => None,
+        }
+    }
+
+    fn over(&self) -> bool {
+        match self {
+            Shown::Tetra(s) => s.end().is_some(),
+            Shown::Gps(s) => s.end().is_some(),
+        }
+    }
+}
+
 /// The check as the App has it: kept after it ends, when the receiver is the slots' again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Check {
@@ -30,7 +63,7 @@ pub struct Check {
 
 impl Default for Check {
     fn default() -> Self {
-        Check { at: At::Off, shown: Shown::START, job: Job::Off }
+        Check { at: At::Off, shown: Shown::start(Job::Off), job: Job::Off }
     }
 }
 
@@ -39,9 +72,20 @@ impl Check {
         matches!(self.at, At::Starting | At::On)
     }
 
-    /// The trim changed: (part of) it was measured with another one.
+    pub fn by_gps(&self) -> bool {
+        matches!(self.shown, Shown::Gps(_))
+    }
+
+    pub fn percent(&self) -> u8 {
+        match &self.shown {
+            Shown::Tetra(s) => s.percent,
+            Shown::Gps(s) => s.percent,
+        }
+    }
+
+    /// The trim changed: (part of) what TETRA measured was with another one. GPS doesn't see it.
     pub(super) fn trim_changed(&mut self) {
-        if self.at != At::Off {
+        if self.at != At::Off && !self.by_gps() {
             self.at = At::Stopped;
         }
     }
@@ -56,12 +100,13 @@ pub(super) fn start(app: &mut App, job: Job) {
     if app.relay_refuses(Mode::Clock) {
         return;
     }
-    app.check = Check { at: At::Starting, shown: job.shown(), job };
+    app.check = Check { at: At::Starting, shown: Shown::start(job), job };
     app.screen = Screen::Crystal(Crystal { page: Page::Check, top: 0 });
 }
 
 /// Every tick, whatever screen is up: what the Radio task reports, until its end or until something else has the
-/// receiver. The display stays lit meanwhile, as a key would keep it.
+/// receiver. From TETRA the display stays lit meanwhile, as a key would keep it; against GPS, which may wait long for a fix,
+/// only auto power off does.
 pub(crate) fn follow(app: &mut App, live: &LiveAll) {
     if !app.check.running() {
         return;
@@ -70,9 +115,12 @@ pub(crate) fn follow(app: &mut App, live: &LiveAll) {
         app.check.at = At::Stopped;
         return;
     }
-    app.seen = app.now;
-    let ModeLive::Clock(shown) = live.mode else { return };
-    let over = shown.end().is_some();
+    app.awake = app.now;
+    if !app.check.by_gps() {
+        app.seen = app.now;
+    }
+    let Some(shown) = app.check.shown.now(&live.mode) else { return };
+    let over = shown.over();
     if over && app.check.at != At::On {
         return; // the last one's end
     }
@@ -85,7 +133,10 @@ pub(crate) fn better(app: &App) -> Option<i16> {
     if app.check.at != At::Done {
         return None;
     }
-    tetra::better(&app.check.shown, app.trim.tenths)
+    match &app.check.shown {
+        Shown::Tetra(s) => tetra::better(s, app.trim.tenths),
+        Shown::Gps(s) => gps::better(s, app.trim.tenths),
+    }
 }
 
 // ---- what the page says ----
@@ -130,12 +181,15 @@ pub(super) fn ask(b: &mut Buf<32>, app: &App) {
     }
 }
 
-/// The heading, and how many stations count so far.
+/// The heading, and how many stations count so far, or the satellites in use while it waits for a fix.
 pub(crate) fn head(app: &App) -> (Buf<32>, u8) {
     if app.check.at == At::Stopped {
         return (Buf::from(b"Stopped"), 0);
     }
-    tetra::head(&app.check.shown)
+    match &app.check.shown {
+        Shown::Tetra(s) => tetra::head(s),
+        Shown::Gps(s) => gps::head(app, s),
+    }
 }
 
 /// The line under it: the error so far; at the end the trim it asks for, or why there is none.
@@ -143,7 +197,18 @@ pub(crate) fn under(app: &App) -> Buf<32> {
     if app.check.at == At::Stopped {
         return Buf::new();
     }
-    tetra::under(app, &app.check.shown)
+    match &app.check.shown {
+        Shown::Tetra(s) => tetra::under(app, s),
+        Shown::Gps(s) => gps::under(app, s),
+    }
+}
+
+/// What to make of it, or do.
+fn note(app: &App) -> Txt {
+    match &app.check.shown {
+        Shown::Tetra(s) => tetra::note(app, s),
+        Shown::Gps(s) => gps::note(app, s),
+    }
 }
 
 /// A state's word and colour: the word says it too.
@@ -191,27 +256,52 @@ fn draw(lcd: &mut impl Panel, cells: &Cells, y0: i32, y1: i32, base: i32) {
     }
 }
 
+/// How many stations or minutes are listed.
+fn listed(app: &App) -> usize {
+    match &app.check.shown {
+        Shown::Tetra(s) => s.lines().len(),
+        Shown::Gps(s) => gps::listed(app, s),
+    }
+}
+
+/// The names over the columns.
+fn heads(app: &App) -> Cells {
+    match &app.check.shown {
+        Shown::Tetra(s) => tetra::heads(s),
+        Shown::Gps(_) => gps::heads(),
+    }
+}
+
+/// Station or minute `i`; nothing past the last.
+fn row(app: &App, i: usize) -> Cells {
+    match &app.check.shown {
+        Shown::Tetra(s) => tetra::row(s, i),
+        Shown::Gps(s) => gps::row(app, s, i),
+    }
+}
+
 // ---- the page ----
 
 pub(super) fn render(this: Crystal, app: &mut App, lcd: &mut impl Panel) {
-    app.page(lcd, 1u8);
+    app.page(lcd, 2 + app.check.by_gps() as u8);
     draw_head(app, lcd);
     draw_bar(app, lcd);
     draw_list(this, app, lcd);
-    let t = tetra::note(app, &app.check.shown);
+    let t = note(app);
     app.help_txt(lcd, w::HINT_Y - HELP_H - 4, HELP_H, t, b"");
 }
 
 /// The heading with its count, and the line under it.
 fn draw_head(app: &mut App, lcd: &mut impl Panel) {
     let (h, n) = head(app);
+    let of = if app.check.by_gps() { "sats" } else { "good" };
     let (y0, y1, base) = HEAD;
     if app.dirty(1, Mix::new().h(&h).h(&n).get()) {
         ferrite_ui::canvas::banded(lcd, 0, y0, W, y1 - y0, BG, |lcd| {
             let x = 8 + w::field(lcd, 8, W - 16, y0, y1, base, h.as_bytes(), const { &w::st(HEAD_F, TEXT, BG, Align::Left) });
             if n > 0 {
                 let mut b = Buf::<12>::new();
-                let _ = uwrite!(b, "{} good", n);
+                let _ = uwrite!(b, "{} {}", n, of);
                 w::field(lcd, x + 8, W - 16 - x, y0, y1, base, b.as_bytes(), const { &w::st(&BODY, SUB, BG, Align::Right) });
             }
         });
@@ -225,7 +315,7 @@ fn draw_head(app: &mut App, lcd: &mut impl Panel) {
 
 /// How far it is, while it runs.
 fn draw_bar(app: &mut App, lcd: &mut impl Panel) {
-    let pct = app.check.running().then_some(app.check.shown.percent);
+    let pct = app.check.running().then(|| app.check.percent());
     if app.dirty(3, pct.map_or(1, |p| p as u32 + 2)) {
         let (y, h) = BAR;
         match pct {
@@ -235,11 +325,11 @@ fn draw_bar(app: &mut App, lcd: &mut impl Panel) {
     }
 }
 
-/// The stations from the first one shown, under their columns' names.
+/// The stations or minutes from the first one shown, under their columns' names.
 fn draw_list(this: Crystal, app: &mut App, lcd: &mut impl Panel) {
     if let Some((y0, y1, base)) = HEADS {
-        let mut names = tetra::heads(&app.check.shown);
-        if app.check.shown.lines().is_empty() {
+        let mut names = heads(app);
+        if listed(app) == 0 {
             names.iter_mut().flatten().for_each(|x| x.text.clear());
         }
         if app.dirty(4, mix(&names)) {
@@ -247,7 +337,7 @@ fn draw_list(this: Crystal, app: &mut App, lcd: &mut impl Panel) {
         }
     }
     for i in 0..ROWS {
-        let cells = tetra::row(&app.check.shown, this.top as usize + i);
+        let cells = row(app, this.top as usize + i);
         if app.dirty(5 + i, mix(&cells)) {
             let y = ROW_Y + i as i32 * ROW_H;
             ferrite_ui::canvas::banded(lcd, 0, y, W, ROW_H, BG, |lcd| draw(lcd, &cells, y, y + ROW_H, y + ROW_BASE));
@@ -256,7 +346,7 @@ fn draw_list(this: Crystal, app: &mut App, lcd: &mut impl Panel) {
 }
 
 pub(super) fn scroll(this: Crystal, app: &mut App, d: i32) {
-    let last = app.check.shown.lines().len().saturating_sub(ROWS) as i32;
+    let last = listed(app).saturating_sub(ROWS) as i32;
     app.screen = Screen::Crystal(Crystal { top: (this.top as i32 + d).clamp(0, last) as u8, ..this });
 }
 
@@ -275,25 +365,30 @@ pub(super) fn key(this: Crystal, app: &mut App, e: KeyEvent) {
 
 /// OK once it is over: the trim it asks for set, or else the whole check again.
 fn ok(app: &mut App) {
+    let by_gps = app.check.by_gps();
     match better(app) {
+        // (GPS would measure the same again: the page says what is left)
+        Some(t) if by_gps => set(app, t as i32),
         Some(t) => {
             let by = t - app.trim.tenths;
             app.screen = Screen::Crystal(Crystal::default());
             set(app, t as i32);
             start(app, Job::Again(by)); // (refused, it stays on the trim's page)
         }
-        None => start(app, Job::Measure),
+        None => start(app, if by_gps { Job::Gps } else { Job::Measure }),
     }
 }
 
 pub(super) fn hints(app: &App) -> Hints {
-    let more = app.check.shown.lines().len() > ROWS;
+    let (gps, more) = (app.check.by_gps(), listed(app) > ROWS);
     match (app.check.running(), better(app).is_some(), more) {
         (true, _, false) => hints!("BACK" "Stop"),
+        (true, _, true) if gps => hints!(UD "List", "BACK" "Stop"),
         (true, _, true) => hints!(UD "Stations", "BACK" "Stop"),
         (false, true, false) => hints!("OK" "Set trim", "BACK" "Leave it"),
         (false, true, true) => hints!("OK" "Set trim", UD "List", "BACK" "Leave"),
         (false, false, false) => hints!("OK" "Again", "BACK" "Back"),
+        (false, false, true) if gps => hints!("OK" "Again", UD "List", "BACK" "Back"),
         (false, false, true) => hints!("OK" "Again", UD "Stations", "BACK" "Back"),
     }
 }

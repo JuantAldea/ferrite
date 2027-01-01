@@ -151,6 +151,10 @@ pub const NO_DIMMING: bool = MODEL.id == 2;
 /// No keypad light (DISP-22): the RM-08 has none (`board::HAS_KEYPAD_LIGHT`), so 0 7 4 5 is greyed.
 pub const NO_KEYPAD_LIGHT: bool = MODEL.id == 2;
 
+/// The crystal trim (0 9 9 4) can be measured against GPS ([`crate::gpsclock`]): the keypad light's timer catches the GPS
+/// module's serial edges, and which clock its module makes them from was seen on the RT-950 Pro alone. Greyed on the RM-08.
+pub const GPS_CLOCK: bool = MODEL.id == 1;
+
 /// The main stack is tight (the RM-08: 96 KB of RAM, ~24 KB of stack under the Radio and DSP tasks' interrupts, which
 /// ran out under the USB sound card's stream, Dec 9, 2026): the screen's bands are half size (`ferrite_ui::canvas`).
 pub const SMALL_STACK: bool = MODEL.id == 2;

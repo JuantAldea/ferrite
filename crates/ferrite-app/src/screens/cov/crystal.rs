@@ -1,12 +1,15 @@
 //! Crystal trim (MENU 0 9 9 4; CAL-12, CAL-17, CAL-18): the knob, ▲▼ and #, its limits, what the Radio task is told
-//! and when, and what the store keeps; and its check (OK): the stations' list, the result, the trim it sets, and every way
-//! it ends without one.
+//! and when, and what the store keeps; and its check (OK): what to measure by, and from TETRA ([`gps`]: against GPS) the
+//! stations' list, the result, the trim it sets, and every way it ends without one.
+
+pub(super) mod gps;
 
 use super::*;
-use super::super::crystal::check::{better, At};
+use super::super::crystal::check::{self, better, At};
 use super::super::crystal::{Crystal, Page};
 use crate::data::{Data, Op};
 use ferrite_core::freq::{mhz, Freq10};
+use ferrite_core::model::GPS_CLOCK;
 use ferrite_core::msg::{ModeLive, RadioCmd};
 use ferrite_core::tetra::{Do, Job, Phase, Run, Shown, State, Stop};
 use ferrite_ui::text::Buf;
@@ -127,6 +130,36 @@ fn menu_row() {
     assert_eq!(t.s.crystal_trim(), -18);
 }
 
+/// What to measure by: a list as any other, with digits; it opens on the first this radio has, and BACK is the trim again.
+/// The RM-08 can't by GPS: greyed, and it says so.
+#[test]
+fn gps_or_tetra() {
+    let mut t = open();
+    t.tap(Key::Menu);
+    for s in ["Measure by", "GPS", "TETRA"] {
+        t.shows(s);
+    }
+    let first = !GPS_CLOCK as u8;
+    assert_eq!((page(&t), clock(&mut t)), (Crystal { page: Page::From, top: first }, std::vec![]));
+    t.shows(if GPS_CLOCK { "Under open sky" } else { "Needs 6 TETRA" });
+    t.knob(1);
+    assert_eq!(page(&t).top, 1 - first);
+    t.tap(Key::Down);
+    assert_eq!(page(&t).top, first, "it wraps");
+    t.tap(Key::Up);
+    assert_eq!(page(&t).top, 1 - first);
+    t.tap(Key::Exit);
+    assert_eq!((page(&t).page, clock(&mut t)), (Page::Trim, std::vec![]));
+    if !GPS_CLOCK {
+        t.tap(Key::Menu);
+        t.shows("RT-950 only");
+        t.tap(Key::Digit(1));
+        assert_eq!((clock(&mut t), page(&t).page, t.toast()), (std::vec![], Page::From, "GPS / RT-950 only".into()));
+        t.tap(Key::Menu);
+        assert_eq!((clock(&mut t), page(&t)), (std::vec![], Crystal { page: Page::From, top: 0 }));
+    }
+}
+
 // ---- its check ----
 
 /// Made-up stations, `n` of them (two in the second band), heard by a clock `ppm` fast: as the Radio task runs it.
@@ -195,6 +228,12 @@ fn clock(t: &mut T) -> Vec<Job> {
     t.cmds().iter().filter_map(|c| if let RadioCmd::Clock(job) = c { Some(*job) } else { None }).collect()
 }
 
+/// The stations as the check's page has them.
+fn stations(t: &T) -> Shown {
+    let check::Shown::Tetra(s) = t.app.check.shown else { panic!("by GPS") };
+    s
+}
+
 /// A station's frequency as its row has it.
 fn freq(s: &Shown, row: usize) -> String {
     let f = s.lines()[row].f;
@@ -204,6 +243,13 @@ fn freq(s: &Shown, row: usize) -> String {
 fn page(t: &T) -> Crystal {
     let Screen::Crystal(c) = t.screen() else { panic!("{}", t.name()) };
     c
+}
+
+/// OK on the trim's page, and the second row.
+fn by_tetra(t: &mut T) {
+    t.tap(Key::Menu);
+    t.shows("Measure by");
+    t.tap(Key::Digit(2));
 }
 
 /// The check started from the trim's page, and the radio's first report.
@@ -217,7 +263,7 @@ fn checking_from(tenths: i16) -> T {
     t.s.set_crystal_trim(tenths);
     t.wait(100);
     t.cmds();
-    t.tap(Key::Menu);
+    by_tetra(&mut t);
     assert_eq!(clock(&mut t), [Job::Measure]);
     report(&mut t, Shown::START);
     t.shows("Looking: ");
@@ -239,7 +285,7 @@ fn a_whole_check() {
     let mut air = Air::new(9, 1.84);
     report(&mut t, air.until(|s| s.percent > 80));
     t.shows("Round ");
-    t.shows(&freq(&t.app.check.shown, 0));
+    t.shows(&freq(&stations(&t), 0));
     t.shows("Good");
     t.shows("So far 1.");
     assert_eq!(clock(&mut t), [], "it goes on");
@@ -255,7 +301,7 @@ fn a_whole_check() {
     t.shows(&freq(&end, 0)); // the list stays
     assert_eq!((told(&mut t), t.s.crystal_trim()), (std::vec![], 0), "nothing set by itself");
     let l = t.readback();
-    assert!(l.iter().any(|l| l.starts_with("check on=0 percent=100")) && l.iter().filter(|l| l.starts_with("station freq=")).count() == 9, "{l:?}");
+    assert!(l.iter().any(|l| l.starts_with(r#"check by="TETRA" on=0 percent=100"#)) && l.iter().filter(|l| l.starts_with("station freq=")).count() == 9, "{l:?}");
     t.tap(Key::Menu); // (dark by now: it only wakes the screen)
     assert_eq!(told(&mut t), []);
     t.tap(Key::Menu);
@@ -333,7 +379,7 @@ fn rounds_to_the_nearest_tenth() {
     for (ppm, now, want) in [(0.14, 0, Some(-1)), (0.17, 0, Some(-2)), (-0.23, 0, Some(2)), (0.02, 0, None), (0.12, -18, Some(-19)), (-0.02, -18, None)] {
         let mut t = checking_from(now);
         report(&mut t, Air::new(9, ppm).end());
-        let a = t.app.check.shown.end().unwrap().unwrap();
+        let a = stations(&t).end().unwrap().unwrap();
         assert_eq!(better(&t.app), want, "{ppm} ppm with {now} tenths: measured {a:?}");
         t.shows(if want.is_some() { "Trim " } else { "The trim is right" });
         t.reads(if want.is_some() { "\"OK\" \"Set trim\"" } else { "\"OK\" \"Again\"" });
@@ -414,8 +460,8 @@ fn what_ends_it_without_a_result() {
         assert_eq!(clock(&mut t), [Job::Off]);
         assert_eq!(t.app.check.at, At::Stopped);
         t.open(Dest::CrystalTrim);
-        t.tap(Key::Menu);
-        assert_eq!((clock(&mut t), page(&t).page), (std::vec![], Page::Trim), "refused in Low Power Mode");
+        by_tetra(&mut t);
+        assert_eq!((clock(&mut t), page(&t).page), (std::vec![], Page::From), "refused in Low Power Mode");
     }
 
     // a transmission that doesn't leave the screen (a message sent from Console)
@@ -433,7 +479,7 @@ fn what_ends_it_without_a_result() {
     t.tune(2_840_000);
     t.open(Dest::CrystalTrim);
     t.cmds();
-    t.tap(Key::Menu);
+    by_tetra(&mut t);
     assert_eq!((clock(&mut t), t.app.check.at), (std::vec![], At::Off));
     assert!(t.toast().starts_with("Trim / slot"), "{}", t.toast());
 }
@@ -464,7 +510,7 @@ fn the_list_scrolls_where_it_must() {
     let rows = super::super::geometry::crystal::ROWS;
     assert_eq!(first(&t) as usize, 9usize.saturating_sub(rows));
     assert!(low <= first(&t));
-    let last = freq(&t.app.check.shown, 8);
+    let last = freq(&stations(&t), 8);
     t.shows(&last);
     t.knob(-20);
     assert_eq!(first(&t), 0);

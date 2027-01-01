@@ -10,7 +10,6 @@ pub mod clock;
 #[cfg(all(feature = "tx", feature = "bench"))]
 pub mod edge;
 pub mod gpio;
-#[cfg(feature = "bench")]
 pub mod gpsstamp;
 pub mod i2c;
 pub mod irq;

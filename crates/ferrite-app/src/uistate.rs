@@ -1271,32 +1271,58 @@ fn sstv_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::sstv::Sstv, d
     }
 }
 
-/// The crystal trim (0 9 9 4): the trim in ppm, and as the Radio task has it; on the check's page what it says, and its
-/// stations.
+/// The crystal trim (0 9 9 4): the trim in ppm, and as the Radio task has it; on the list, the row; on the check's page what
+/// it says, and its stations or minutes.
 fn crystal_lines(app: &App, c: screens::crystal::Crystal, d: &mut Desc) {
-    use screens::crystal::{check, text, Page};
+    use screens::crystal::{check, gps, text, Page};
     if let Some(l) = d.ln() {
         l.push(b"crystal");
         kq(l, "ppm", text(app.trim.tenths).as_bytes());
         let _ = uwrite!(l, " units={}", ferrite_core::xtrim::units(app.trim.tenths));
     }
-    if c.page == Page::Trim {
-        return;
+    match c.page {
+        Page::Trim => return,
+        Page::From => {
+            if let Some(l) = d.ln() {
+                l.push(b"measure by");
+                kn(l, "row", c.top as u32 + 1); // 1 GPS, 2 TETRA
+            }
+            return;
+        }
+        Page::Check => {}
     }
     if let Some(l) = d.ln() {
         let (head, good) = check::head(app);
         l.push(b"check");
-        kns(l, "on percent good", &[app.check.running() as u32, app.check.shown.percent as u32, good as u32]);
+        kq(l, "by", if app.check.by_gps() { b"GPS" } else { b"TETRA" });
+        kns(l, "on percent good", &[app.check.running() as u32, app.check.percent() as u32, good as u32]);
         kq(l, "head", head.as_bytes());
         kq(l, "line", check::under(app).as_bytes());
     }
-    for s in app.check.shown.lines() {
-        if let Some(l) = d.ln() {
-            l.push(b"station freq=");
-            mhz(l, s.f);
-            let _ = uwrite!(l, " dbm={}", s.dbm);
-            kq(l, "state", check::word(s.state).0);
-            kq(l, "ppm", s.error.map(check::signed).unwrap_or_default().as_bytes());
+    match &app.check.shown {
+        check::Shown::Tetra(s) => {
+            for s in s.lines() {
+                if let Some(l) = d.ln() {
+                    l.push(b"station freq=");
+                    mhz(l, s.f);
+                    let _ = uwrite!(l, " dbm={}", s.dbm);
+                    kq(l, "state", check::word(s.state).0);
+                    kq(l, "ppm", s.error.map(check::signed).unwrap_or_default().as_bytes());
+                }
+            }
+        }
+        // a minute's three numbers: the chip's part with its trims, GPS's, and what they add up to
+        check::Shown::Gps(s) => {
+            for (i, m) in (0..).map_while(|i| Some((i, gps::minute(app, s, i)?))) {
+                if let Some(l) = d.ln() {
+                    let _ = uwrite!(l, "minute n={}", i as u32 + 1);
+                    kq(l, "state", m.word().0);
+                    let parts = if let gps::Minute::Good(p) = m { p.map(check::signed) } else { Default::default() };
+                    for (k, v) in ["chip", "gps", "ppm"].iter().zip(&parts) {
+                        kq(l, k, v.as_bytes());
+                    }
+                }
+            }
         }
     }
 }

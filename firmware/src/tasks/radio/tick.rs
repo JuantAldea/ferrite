@@ -80,7 +80,6 @@ impl Radio {
         self.cw_tick(now_ms() as u32); // DEC-25: in every mode, so a mode or a key-up stops it
         self.sq_cal(); // SQL-1
         self.xtrim_step(); // CAL-12
-        #[cfg(feature = "bench")]
         self.clock_tone_tell();
         #[cfg(feature = "tx")]
         self.vox_poll();

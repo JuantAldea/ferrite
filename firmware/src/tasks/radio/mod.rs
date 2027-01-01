@@ -418,10 +418,8 @@ struct Radio {
     pager: pager::PagerState,
     /// TX-49.2 (decision 492): who has each chip's tone register, modem and mode now.
     own: Owners,
-    /// `gps rate` (a bench test): the chip's tone while it is on, and whether the DSP task was told.
-    #[cfg(feature = "bench")]
+    /// The clock's check against GPS: the chip's tone while it is on, and whether the DSP task was told.
     clock_tone: Option<clock::gps::Tone>,
-    #[cfg(feature = "bench")]
     clock_sent: bool,
     /// TERM-42 (decision 305): `bk rxaf`'s REG_2B bits 10:8, written after every FM tune; None off. RAM only.
     #[cfg(feature = "bench")]
@@ -1115,9 +1113,7 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             same: SameRx { chip: None, at: None, asm: Assembler::new(), repeats: Repeats::new() },
             pager: pager::PagerState::new(),
             own: Owners::new(),
-            #[cfg(feature = "bench")]
             clock_tone: None,
-            #[cfg(feature = "bench")]
             clock_sent: false,
             #[cfg(feature = "bench")]
             rxaf: None,

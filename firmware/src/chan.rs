@@ -99,6 +99,10 @@ pub static GGA: embassy_sync::blocking_mutex::Mutex<M, core::cell::RefCell<GgaCo
 pub static GPS_SEND: Signal<M, (u8, u16, bool)> = Signal::new();
 #[cfg(feature = "bench")]
 pub static GPS_ANS: Signal<M, ferrite_core::msg::DebugAns> = Signal::new();
+/// The crystal trim's check against GPS (MENU 0 9 9 4): begun or ended, from the Radio task; and how it stands, when that
+/// changes, from the GPS task, which ends it by itself.
+pub static GPS_CLOCK: Signal<M, bool> = Signal::new();
+pub static GPS_CLOCK_SHOWN: Signal<M, ferrite_core::gpsclock::Shown> = Signal::new();
 /// `gps rate` (a bench test): what the terminal asks; the GPS task answers through [`GPS_ANS`] too.
 #[cfg(feature = "bench")]
 pub static GPS_RATE: Signal<M, ferrite_core::gpsclock::bench::Ask> = Signal::new();
