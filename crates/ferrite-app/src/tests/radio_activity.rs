@@ -2296,7 +2296,7 @@ fn random_use_keeps_modes_in_step() {
                 assert_eq!(m, Mode::Strip, "seed {seed} step {step} ({what}): only home's strip sweeps beside a broadcast");
                 assert!(!t.app.in_bcast_band(t.app.active), "seed {seed} step {step} ({what}): not with the broadcast slot active (HOME-14)");
             }
-            let mode_screen = |s: &Screen| matches!(s, Screen::Scope(_) | Screen::Probe(_) | Screen::Hf(_) | Screen::Crossband(_) | Screen::Sat(_) | Screen::Acars(_) | Screen::Crystal(crate::screens::crystal::Crystal { check: true, .. }));
+            let mode_screen = |s: &Screen| matches!(s, Screen::Scope(_) | Screen::Probe(_) | Screen::Hf(_) | Screen::Crossband(_) | Screen::Sat(_) | Screen::Acars(_) | Screen::Crystal(crate::screens::crystal::Crystal { page: crate::screens::crystal::Page::Check, .. }));
             if t.app.screen() == Screen::Home && t.app.set.layout == 0 && !t.app.back.iter().flatten().any(mode_screen) {
                 let want = if t.app.bcast_plays() && t.app.radio.keyed.is_none() { Mode::Fm } else { Mode::Off };
                 assert_eq!(m, want, "seed {seed} step {step} ({what}): home is normal receive, or the broadcast slot's");

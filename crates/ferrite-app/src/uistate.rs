@@ -902,32 +902,7 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 kn(l, "length", fx.secs() as u32);
             }
         }
-        Screen::Crystal(c) => {
-            // the trim in ppm, and as the Radio task has it; on the check's page what it says, and its stations
-            if let Some(l) = d.ln() {
-                l.push(b"crystal");
-                kq(l, "ppm", super::screens::crystal::text(app.trim.tenths).as_bytes());
-                let _ = uwrite!(l, " units={}", ferrite_core::xtrim::units(app.trim.tenths));
-            }
-            use super::screens::crystal::check;
-            let shown = &app.check.shown;
-            if let Some(l) = c.check.then(|| d.ln()).flatten() {
-                let (head, good) = check::head(&app.check);
-                l.push(b"check");
-                kns(l, "on percent good", &[app.check.running() as u32, shown.percent as u32, good as u32]);
-                kq(l, "head", head.as_bytes());
-                kq(l, "line", check::under(app).as_bytes());
-            }
-            for s in shown.lines().iter().filter(|_| c.check) {
-                if let Some(l) = d.ln() {
-                    l.push(b"station freq=");
-                    mhz(l, s.f);
-                    let _ = uwrite!(l, " dbm={}", s.dbm);
-                    kq(l, "state", check::word(s.state).0);
-                    kq(l, "ppm", check::signed(s.error).as_bytes());
-                }
-            }
-        }
+        Screen::Crystal(c) => crystal_lines(app, c, d),
         Screen::Probe(c) => {
             // TSRCH-6, TSRCH-11: the frequency (0 while listening) and level shown, live or the last hit's, held;
             // TSRCH-18: its tone ("" not known, "none"), and whether it asks about TX
@@ -1293,6 +1268,36 @@ fn sstv_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::sstv::Sstv, d
     }
     if st.held != 0 {
         kn(l, "held", 1);
+    }
+}
+
+/// The crystal trim (0 9 9 4): the trim in ppm, and as the Radio task has it; on the check's page what it says, and its
+/// stations.
+fn crystal_lines(app: &App, c: screens::crystal::Crystal, d: &mut Desc) {
+    use screens::crystal::{check, text, Page};
+    if let Some(l) = d.ln() {
+        l.push(b"crystal");
+        kq(l, "ppm", text(app.trim.tenths).as_bytes());
+        let _ = uwrite!(l, " units={}", ferrite_core::xtrim::units(app.trim.tenths));
+    }
+    if c.page == Page::Trim {
+        return;
+    }
+    if let Some(l) = d.ln() {
+        let (head, good) = check::head(app);
+        l.push(b"check");
+        kns(l, "on percent good", &[app.check.running() as u32, app.check.shown.percent as u32, good as u32]);
+        kq(l, "head", head.as_bytes());
+        kq(l, "line", check::under(app).as_bytes());
+    }
+    for s in app.check.shown.lines() {
+        if let Some(l) = d.ln() {
+            l.push(b"station freq=");
+            mhz(l, s.f);
+            let _ = uwrite!(l, " dbm={}", s.dbm);
+            kq(l, "state", check::word(s.state).0);
+            kq(l, "ppm", s.error.map(check::signed).unwrap_or_default().as_bytes());
+        }
     }
 }
 

@@ -376,7 +376,7 @@ impl App {
                 // ACARS-11: receive only; not in Low Power Mode (PWR-24.4: the capture runs throughout)
                 Screen::Acars(_) if self.low_power() => continue,
                 Screen::Acars(_) => Mode::Acars,
-                Screen::Crystal(c) if c.check && self.check.running() && !self.low_power() => Mode::Clock,
+                Screen::Crystal(c) if c.page == super::crystal::Page::Check && self.check.running() && !self.low_power() => Mode::Clock,
                 Screen::Crossband(_) if self.radio.xb_on => Mode::Xb,
                 _ => continue,
             });

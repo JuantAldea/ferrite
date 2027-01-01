@@ -3,7 +3,8 @@
 //! it ends without one.
 
 use super::*;
-use super::super::crystal::{better, At, Crystal};
+use super::super::crystal::check::{better, At};
+use super::super::crystal::{Crystal, Page};
 use crate::data::{Data, Op};
 use ferrite_core::freq::{mhz, Freq10};
 use ferrite_core::msg::{ModeLive, RadioCmd};
@@ -280,7 +281,7 @@ fn a_whole_check() {
     t.reads("\"OK\" \"Again\"");
     assert_eq!((better(&t.app), t.app.trim.tenths), (None, -18));
     t.tap(Key::Exit);
-    assert!(!page(&t).check, "and back on the trim");
+    assert_eq!(page(&t).page, Page::Trim, "and back on the trim");
     t.shows("-1.8");
 }
 
@@ -345,7 +346,7 @@ fn back_stops_it_and_sets_nothing() {
     let mut t = checking();
     t.tap(Key::Exit);
     assert_eq!(clock(&mut t), [Job::Off]);
-    assert!(!page(&t).check);
+    assert_eq!(page(&t).page, Page::Trim);
     let mut t = checking();
     report(&mut t, Air::new(9, 3.0).end());
     t.tap(Key::Exit);
@@ -414,7 +415,7 @@ fn what_ends_it_without_a_result() {
         assert_eq!(t.app.check.at, At::Stopped);
         t.open(Dest::CrystalTrim);
         t.tap(Key::Menu);
-        assert_eq!((clock(&mut t), page(&t).check), (std::vec![], false), "refused in Low Power Mode");
+        assert_eq!((clock(&mut t), page(&t).page), (std::vec![], Page::Trim), "refused in Low Power Mode");
     }
 
     // a transmission that doesn't leave the screen (a message sent from Console)
