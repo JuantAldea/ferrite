@@ -344,7 +344,7 @@ pub(crate) mod check {
                 None => b.set(b"The trim is right"),
             },
             Some(Err(why)) => match why {
-                Stop::Few(0) => b.set(b"No stations here"),
+                Stop::Few(0) => b.set(b"No TETRA here"),
                 Stop::Few(n) => {
                     let _ = uwrite!(b, "Only {} here, {} needed", n, FEWEST as u8);
                 }

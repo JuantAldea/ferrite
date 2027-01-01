@@ -375,7 +375,7 @@ fn no_result_and_again() {
 #[test]
 fn every_reason() {
     for (why, says) in [
-        (Stop::Few(0), "No stations here"),
+        (Stop::Few(0), "No TETRA here"),
         (Stop::Few(5), "Only 5 here"),
         (Stop::NoMiddle, "The stations disagree"),
         (Stop::FewGood(3), "Only 3 good"),
