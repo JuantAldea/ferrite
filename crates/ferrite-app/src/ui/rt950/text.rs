@@ -53,8 +53,6 @@ pub(super) fn render(this: Text, app: &mut App, lcd: &mut impl Panel) {
             txt!("Year, month, day, hour, minute: 202610081430. Local time.", rm08 = "Local year, month, day, hour, minute: 202610081430.")
         } else if this.to == TextFor::Capcode {
             txt!("The capcode's digits. Empty keeps every capcode.")
-        } else if matches!(this.to, TextFor::RemotePackets(_)) {
-            txt!("0 to 99. With 0 it sends for as long as PTT is held.")
         } else if this.to == TextFor::ReplyTo {
             txt!("* alone: everyone. VE7*: every call starting VE7. Else one callsign-SSID.", rm08 = "* is everyone; VE7* every VE7 call; or one callsign-SSID.")
         } else if this.to == TextFor::AprsPath {
@@ -64,6 +62,8 @@ pub(super) fn render(this: Text, app: &mut App, lcd: &mut impl Panel) {
         } else {
             txt!("Tap a key again for its next letter; # changes case, * is a space.", rm08 = "Tap again for the next letter; # changes case, * is a space.")
         };
+        #[cfg(feature = "remotes")]
+        let tip = if matches!(this.to, TextFor::RemotePackets(_)) { txt!("0 to 99. With 0 it sends for as long as PTT is held.") } else { tip };
         para(lcd, 8, 206, 224, 3, 17, crate::text::load(tip).as_bytes(), &UI_12, SUB, BG);
     }
 }

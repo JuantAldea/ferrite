@@ -141,6 +141,9 @@ fn shot_home(layout: u8, theme: u8, color: u8) -> Vec<u32> {
 fn every_golden_has_its_test() {
     let me = include_str!("golden.rs");
     let mut known: Vec<String> = jump_names().enumerate().map(|(i, n)| format!("{:03}-{}", i, slug(&n))).collect();
+    if !cfg!(feature = "remotes") {
+        known.push(format!("{:03}-a15a-remotes", jump_names().count())); // the last on the jump list, with the feature
+    }
     let mut globs: Vec<Vec<&str>> = Vec::new();
     for line in me.lines().filter(|l| l.contains("check(") || l.contains("let name = ")) {
         for lit in line.split('"').skip(1).step_by(2) {
@@ -184,6 +187,7 @@ fn setup_pages_match_their_goldens() {
 
 /// A remote's own pages (MENU 0 2 7, the sample's remote): ready to send, and its switches. The jump list reaches
 /// only the list.
+#[cfg(feature = "remotes")]
 #[test]
 fn remote_pages_match_their_goldens() {
     if ferrite_core::model::NO_REMOTES {

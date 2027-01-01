@@ -160,6 +160,7 @@ impl App {
             return Err("satellites: PTT on the radio");
         }
         // Likewise a remote's page (MENU 0 2 7): its PTT sends the remote's code
+        #[cfg(feature = "remotes")]
         if matches!(self.screen, Screen::Remotes(r) if r.sends()) {
             self.show_toast(b"No remote TX", b"Remotes", false);
             return Err("Remotes: PTT on the radio");

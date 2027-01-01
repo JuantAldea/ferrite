@@ -12,7 +12,12 @@ description = "Ferrite's logic, apart from any hardware: messages between tasks,
 dry-only = []
 # The bench builds' debug commands (decision 151): the transmit test generators (`txtest`, `txsuite`), the readable
 # memory map, the raw chip, GPS and Bluetooth requests between the terminal and the tasks. Off in user builds.
-bench = []
+bench = ["ook"]
+# Remotes (MENU 0 2 7): an RF remote's code made from its DIP switches (`remotes`), and the command that sends it. Off by
+# default: `tools/mkbtf.sh tx remotes`.
+remotes = ["ook"]
+# On/off keying (`ook`): what `remotes` and the bench test `ook` send. On with either, never by itself.
+ook = []
 # The radio this build is for (ferrite_core::model). Without it: the RT-950 Pro. Only the top-level binaries turn
 # it on (firmware, reader, restorer, sim, sim-web); a library never does, so a build is for one radio throughout.
 radio-rm08 = ["cat", "bt-audio"]

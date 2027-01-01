@@ -110,7 +110,7 @@ type Vector = unsafe extern "C" fn();
 static __INTERRUPTS: [Vector; 96] = {
     let mut v: [Vector; 96] = [stray; 96];
     v[hal::time_driver::IRQ as usize] = tmr3;
-    #[cfg(feature = "tx")]
+    #[cfg(all(feature = "tx", feature = "ook"))]
     {
         v[hal::edge::IRQ as usize] = tmr5;
     }
@@ -136,7 +136,7 @@ extern "C" fn tmr3() {
     hal::time_driver::on_interrupt()
 }
 /// A remote's code (MENU 0 2 7) and, in a bench build, `ook`'s and TERM-33 `afsk-bk`'s bit timer (decision 134).
-#[cfg(feature = "tx")]
+#[cfg(all(feature = "tx", feature = "ook"))]
 extern "C" fn tmr5() {
     let _mine = tasks::radio::ook::on_interrupt();
     #[cfg(feature = "bench")]

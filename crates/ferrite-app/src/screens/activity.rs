@@ -107,7 +107,9 @@ pub struct RadioUi {
     pub refusals_seen: u8,
     pub refusals_at_key: u8,
     /// A remote's code asked for and not answered yet (MENU 0 2 7), and the Radio task's count of codes last seen.
+    #[cfg(feature = "remotes")]
     pub code: Option<super::remotes::Asked>,
+    #[cfg(feature = "remotes")]
     pub codes_seen: u8,
     pub mode: Mode,
     /// When the timed screen up now began (transmit, emergency prompt, tone search), or ends.
@@ -226,7 +228,9 @@ impl RadioUi {
             data_keyed: false,
             refusals_seen: 0,
             refusals_at_key: 0,
+            #[cfg(feature = "remotes")]
             code: None,
+            #[cfg(feature = "remotes")]
             codes_seen: 0,
             mode: Mode::Off,
             t0: 0,

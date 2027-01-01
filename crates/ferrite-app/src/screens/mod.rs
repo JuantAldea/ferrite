@@ -127,6 +127,7 @@ pub mod qgrid;
 pub mod qmenu;
 pub mod quick;
 pub mod recall;
+#[cfg(feature = "remotes")]
 pub mod remotes;
 pub mod save;
 pub mod samecodes;
@@ -241,6 +242,7 @@ pub enum Screen {
     SmartBeacon(smartbeacon::SmartBeacon),
     Dtmf(dtmf::DtmfPad),
     /// Fixed-code remotes (MENU 0 2 7).
+    #[cfg(feature = "remotes")]
     Remotes(remotes::Remotes),
     /// TONE-21: talk permit (MENU 0 7 5 7).
     Permit(permit::Permit),
@@ -315,6 +317,7 @@ macro_rules! each {
             Screen::AutoReply($s) => $e,
             Screen::SmartBeacon($s) => $e,
             Screen::Dtmf($s) => $e,
+            #[cfg(feature = "remotes")]
             Screen::Remotes($s) => $e,
             Screen::Permit($s) => $e,
             Screen::Sat($s) => $e,

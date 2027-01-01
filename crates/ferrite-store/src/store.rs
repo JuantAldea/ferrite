@@ -23,6 +23,8 @@ use crate::io::Flash;
 use crate::logs::{self, Contacts, Ring, Waypoints};
 use crate::members::{zkey, At, Counts, Members, ALL, FREE};
 use crate::records::*;
+#[cfg(feature = "remotes")]
+use crate::remotes::*;
 use crate::settings::{self, FlashSource, MAX_PAYLOAD, SAVE_LEN};
 use crate::{block, scratch, Crc32, Nor, NorError, Result, SECTOR};
 use ferrite_app::aprs::AprsCfg;
@@ -1928,6 +1930,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             Op::Dtmf(i, _) | Op::DtmfName(i, _) => i < DTMF_MEMS,
             Op::AcarsOwn(_) => true,
             Op::PagerName(i, _) => i < ferrite_app::pager::NAMES,
+            #[cfg(feature = "remotes")]
             Op::Remote(i, _) => i < ferrite_app::data::REMOTES,
             Op::Wipe | Op::ReadAll | Op::ClearLog | Op::MessagesReadAll | Op::MessagesReadFrom(_) | Op::ClearMessages | Op::ClearHeard | Op::AcceptCal => true,
             Op::Quick(i, _) => (i as usize) < ferrite_app::words::QUICK,
@@ -2012,7 +2015,9 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             // DEC-24: into the erased record by programming; a change or a clear rewrites the sector (one erase)
             Op::PagerName(i, None) => self.clear(pager_name_addr(i), PAGER_NAME_LEN as u32),
             Op::PagerName(i, Some(n)) => self.put_rec(pager_name_addr(i), &pager_name_encode(&n)),
+            #[cfg(feature = "remotes")]
             Op::Remote(i, None) => self.clear(remote_addr(i), REMOTE_LEN as u32),
+            #[cfg(feature = "remotes")]
             Op::Remote(i, Some(r)) => self.put_rec(remote_addr(i), &remote_encode(&r)),
             Op::ReadAll => {
                 for i in 0..self.events.len() {
@@ -2966,6 +2971,7 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
         }
         acars_own_decode(&b)
     }
+    #[cfg(feature = "remotes")]
     fn remote(&self, i: u8) -> Option<ferrite_app::data::Remote> {
         let mut b = [0xFFu8; REMOTE_LEN];
         if !self.ok() || i >= ferrite_app::data::REMOTES || self.f.read(remote_addr(i), &mut b).is_err() {

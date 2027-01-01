@@ -107,6 +107,20 @@ macro_rules! bt_row {
     };
 }
 
+/// MENU 0 2 7: the remotes' row, with `remotes` only.
+#[cfg(feature = "remotes")]
+macro_rules! remotes_row {
+    () => {
+        concat!("Remotes||", txtc!("RF remotes (OOK) with DIP switches, sent by PTT."), "\0")
+    };
+}
+#[cfg(not(feature = "remotes"))]
+macro_rules! remotes_row {
+    () => {
+        ""
+    };
+}
+
 impl Entry {
     fn parts(self) -> (&'static str, &'static str, &'static str) {
         let (name, rest) = ferrite_core::strtab::cut(self.0, "|").unwrap_or((self.0, ""));
@@ -165,7 +179,7 @@ const G2: Items = items!(
     "Channel shows|Name|", txtc!("Name, number or frequency on home."),
     "Local zone|50 km|", txtc!("Channels this near to you, nearest first (GPS or 0 6 9)."),
     "FM broadcast||", txtc!("Step, AGC, radio monitor, sleep timer."),
-    "Remotes||", txtc!("RF remotes (OOK) with DIP switches, sent by PTT."),
+    ; remotes_row!()
 );
 const G3: Items = items!(
     "Band scope|60 bars|", txtc!("Bars, step, speed, trigger, waterfall."),
@@ -506,6 +520,7 @@ pub(crate) fn greyed(app: &App, p: &[u8]) -> Option<&'static str> {
         // and these names are longer)
         [8, 8, 6 | 7] if !app.radio.tx_built => Some("receive only"),
         [7, 4, 7] if !app.set.dim => Some("Dim is off"), // DISP-15.9
+        #[cfg(feature = "remotes")]
         [2, 7] if ferrite_core::model::NO_REMOTES => Some(crate::NO_BSAVE_WHY),
         _ => None,
     }

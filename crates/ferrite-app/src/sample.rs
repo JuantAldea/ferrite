@@ -222,6 +222,7 @@ pub struct Sample {
     /// ACARS-3.2: your own ACARS frequencies (none in the sample).
     acars_own: Cell<[Freq10; crate::acars::OWN]>,
     /// The remotes (0 2 7; one made up, for the simulators).
+    #[cfg(feature = "remotes")]
     remotes: [Cell<Option<crate::data::Remote>>; crate::data::REMOTES as usize],
     /// DEC-24: the pager names (none in the sample).
     pager_names: [Cell<Option<crate::pager::PagerName>>; crate::pager::NAMES as usize],
@@ -335,6 +336,7 @@ impl Sample {
             dtmf: core::array::from_fn(|i| Cell::new([Dtmf::parse(b"*79"), Dtmf::parse(b"12345#")].get(i).copied().flatten())),
             dtmf_names: core::array::from_fn(|i| Cell::new(Buf::from(if i == 0 { &b"Link on"[..] } else { b"" }))),
             acars_own: Cell::new([0; crate::acars::OWN]),
+            #[cfg(feature = "remotes")]
             remotes: core::array::from_fn(|i| Cell::new((i == 0).then(|| crate::data::Remote { name: Buf::from(b"Porch"), switches: 0b01_0011_0101, ..Default::default() }))),
             pager_names: core::array::from_fn(|_| Cell::new(None)),
             events_read: Cell::new(0),
@@ -386,6 +388,7 @@ impl Sample {
         s.presets.iter().for_each(|p| p.set(None));
         s.dtmf.iter().for_each(|d| d.set(None));
         s.dtmf_names.iter().for_each(|d| d.set(Buf::new()));
+        #[cfg(feature = "remotes")]
         s.remotes.iter().for_each(|r| r.set(None));
         s.events_cleared.set(true);
         s.msgs_gone.set(true);
@@ -942,6 +945,7 @@ impl Data for Sample {
     fn acars_own(&self) -> [Freq10; crate::acars::OWN] {
         self.acars_own.get()
     }
+    #[cfg(feature = "remotes")]
     fn remote(&self, i: u8) -> Option<crate::data::Remote> {
         self.remotes.get(i as usize).and_then(|c| c.get())
     }
@@ -1048,6 +1052,7 @@ impl Data for Sample {
             }
             Op::DtmfName(i, n) => self.dtmf_names.get(i as usize).map(|c| c.set(n)).is_some(),
             Op::PagerName(i, n) => self.pager_names.get(i as usize).map(|c| c.set(n)).is_some(),
+            #[cfg(feature = "remotes")]
             Op::Remote(i, r) => self.remotes.get(i as usize).map(|c| c.set(r)).is_some(),
             Op::AcarsOwn(own) => {
                 self.acars_own.set(own);
@@ -1264,6 +1269,7 @@ impl Data for Sample {
                 self.presets.iter().for_each(|p| p.set(None));
                 self.dtmf.iter().for_each(|d| d.set(None));
                 self.dtmf_names.iter().for_each(|d| d.set(Buf::new()));
+                #[cfg(feature = "remotes")]
                 self.remotes.iter().for_each(|r| r.set(None));
                 self.events_cleared.set(true);
                 self.heard_cleared.set(true);

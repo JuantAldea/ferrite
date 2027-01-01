@@ -46,6 +46,7 @@ pub(super) fn render(this: Confirm, app: &mut App, lcd: &mut impl Panel, cx: &Cx
             what.set(cx.store.zone_label(z, b"?", b"?").as_bytes());
             let _ = ufmt::uwrite!(what, " \u{b7} {} channels", cx.store.zone_len(z));
         }
+        #[cfg(feature = "remotes")]
         Ask::DeleteRemote(i) => {
             what.set(cx.store.data().remote(i).unwrap_or_default().name.as_bytes());
             if what.is_empty() {

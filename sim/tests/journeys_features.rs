@@ -478,6 +478,7 @@ fn fox_hunt() {
 
 /// MENU 0 2 7: a remote's packets go out once a press, held or not; with 0 packets the radio stays keyed until PTT is
 /// let go, and stops when the page is left.
+#[cfg(feature = "remotes")]
 #[test]
 fn a_remote_sends_its_packets_or_while_ptt_is_held() {
     if ferrite_core::model::NO_REMOTES {

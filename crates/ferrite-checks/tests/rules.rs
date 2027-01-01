@@ -142,7 +142,8 @@ fn bench_is_a_feature() {
         assert!(core.contains(m) && before.trim_end().ends_with("#[cfg(feature = \"bench\")]"), "{m} only in a bench build");
     }
     let hal = code(&root().join("firmware/src/hal/mod.rs"));
-    assert!(hal.contains("#[cfg(feature = \"tx\")]\npub mod edge;"), "TMR5's timer (a remote's code, MENU 0 2 7) only in a build that transmits");
+    assert!(hal.contains("#[cfg(all(feature = \"tx\", feature = \"ook\"))]\npub mod edge;"), "TMR5's timer only in a tx build with the remotes (MENU 0 2 7) or the bench commands");
+    assert!(!line("tx").contains("ook") && !line("tx").contains("remotes") && !line("default").contains("remotes"), "the remotes only when asked for");
     let radio = code(&root().join("firmware/src/tasks/radio/mod.rs"));
     assert!(radio.contains("#[cfg(all(feature = \"tx\", feature = \"bench\"))]\npub mod afskbk;"), "afsk-bk's bit clock only in a tx bench build");
 }

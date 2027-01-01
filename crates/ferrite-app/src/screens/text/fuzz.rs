@@ -15,7 +15,7 @@ use ferrite_ui::fb::FrameBuffer;
 use std::vec;
 use std::vec::Vec;
 
-const FOR: [TextFor; 19] = [
+const FOR: [TextFor; 17 + 2 * cfg!(feature = "remotes") as usize] = [
     TextFor::ChannelName,
     TextFor::Channel(0),
     TextFor::SaveName,
@@ -24,7 +24,9 @@ const FOR: [TextFor; 19] = [
     TextFor::Callsign,
     TextFor::PowerOn,
     TextFor::DtmfName(0),
+    #[cfg(feature = "remotes")]
     TextFor::RemoteName(0),
+    #[cfg(feature = "remotes")]
     TextFor::RemotePackets(0),
     TextFor::GridFixed,
     TextFor::GridWaypoint,
@@ -101,7 +103,10 @@ fn fuzz_text_entry() {
                 if let Screen::Text(x) = app.screen() {
                     let to = x.to;
                     assert!(app.text.len() <= to.max(), "{:?}: {} bytes, takes {}", to, app.text.len(), to.max());
-                    if matches!(to, TextFor::Capcode | TextFor::Clock | TextFor::RemotePackets(_)) {
+                    let digits = matches!(to, TextFor::Capcode | TextFor::Clock);
+                    #[cfg(feature = "remotes")]
+                    let digits = digits || matches!(to, TextFor::RemotePackets(_));
+                    if digits {
                         assert!(app.text.as_bytes().iter().all(u8::is_ascii_digit), "{to:?}: {:?}", app.text.as_bytes());
                     }
                 }

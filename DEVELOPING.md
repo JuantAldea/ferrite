@@ -49,6 +49,7 @@ The terminal (manual chapter 37) runs in the simulator too:
 just setup                 # or: python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 tools/mkbtf.sh tx          # target/ferrite-tx.ffw (and .btf): the user build
 tools/mkbtf.sh tx-bench    # target/ferrite-txbench.ffw: plus bench commands, Dry TX on at power-on
+tools/mkbtf.sh tx remotes  # target/ferrite-tx-remotes.ffw: the user build plus the RF remotes (MENU 0 2 7)
 tools/mkbtf.sh reader      # target/ferrite-reader.btf: the read-only backup reader Console loads
 ```
 

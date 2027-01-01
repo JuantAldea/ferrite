@@ -460,11 +460,13 @@ pub const SKIP_CHUNK: usize = 12;
 pub const DELETE_CHUNK: usize = 32;
 
 /// The remotes kept (MENU 0 2 7).
+#[cfg(feature = "remotes")]
 pub const REMOTES: u8 = 10;
 
 /// A fixed-code remote: its type ([`ferrite_core::remotes::KINDS`]), its DIP switches as set, switch 1 in bit 0, and a
 /// name (empty: shown by its number), the power it is sent at (0 Low, 1 Mid, 2 High) and the packets a press sends (0: while
 /// PTT is held).
+#[cfg(feature = "remotes")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Remote {
     pub kind: u8,
@@ -474,6 +476,7 @@ pub struct Remote {
     pub switches: u32,
 }
 
+#[cfg(feature = "remotes")]
 impl Default for Remote {
     fn default() -> Self {
         Remote { kind: 0, power: 0, packets: ferrite_core::remotes::PACKETS, name: Buf::new(), switches: 0 }
@@ -602,6 +605,7 @@ pub enum Op {
     /// DEC-24: pager name i (0-15) set, or cleared with None (LINK-75).
     PagerName(u8, Option<crate::pager::PagerName>),
     /// Remote i (0-9, MENU 0 2 7): set, or deleted with None.
+    #[cfg(feature = "remotes")]
     Remote(u8, Option<Remote>),
     /// ACARS-3.2: your own ACARS frequencies, the whole list (0 for none; each in [`crate::acars::OWN_RANGE`]).
     AcarsOwn([Freq10; crate::acars::OWN]),
@@ -916,6 +920,7 @@ pub trait Data {
         (0..crate::pager::NAMES).filter_map(|i| self.pager_name(i)).find(|n| n.capcode == capcode).map(|n| n.name)
     }
     /// Remote i (0-9, MENU 0 2 7), None when empty; read from flash when asked.
+    #[cfg(feature = "remotes")]
     fn remote(&self, _i: u8) -> Option<Remote> {
         None
     }

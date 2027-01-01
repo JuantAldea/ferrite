@@ -107,8 +107,11 @@ mod hw;
 mod tx;
 #[cfg(all(feature = "tx", feature = "bench"))]
 pub mod afskbk;
-#[cfg(feature = "tx")]
+#[cfg(all(feature = "tx", feature = "ook"))]
 pub mod ook;
+#[cfg(all(feature = "tx", not(feature = "ook")))]
+#[path = "ook_none.rs"]
+mod ook;
 #[cfg(all(feature = "tx", feature = "bench"))]
 mod suite;
 #[cfg(feature = "tx")]
@@ -425,7 +428,7 @@ struct Radio {
     #[cfg(feature = "bench-extra")]
     fsk: Option<fskbench::FskRun>,
     /// A fixed-code remote's frame going out (MENU 0 2 7, or `ook`, a bench test).
-    #[cfg(feature = "tx")]
+    #[cfg(all(feature = "tx", feature = "ook"))]
     ook: ook::OokState,
     #[cfg(feature = "tx")]
     tx: Tx,
@@ -1111,7 +1114,7 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             holds: [(0, 0); ferrite_core::msg::HOLDS],
             #[cfg(feature = "bench-extra")]
             fsk: None,
-            #[cfg(feature = "tx")]
+            #[cfg(all(feature = "tx", feature = "ook"))]
             ook: Default::default(),
             #[cfg(feature = "tx")]
             tx => |q: *mut Tx| init_fields!(q, Tx {

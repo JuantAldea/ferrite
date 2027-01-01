@@ -17,6 +17,8 @@ screen-readback = []
 # The terminal's bench commands (decision 151): `txtest`, `bk`, `si`, `mem`, `gpio`, `rx`, `mic`, `bt` and the raw
 # `gps` sends. Without it they are known by name only and refused ("not in this build").
 bench = ["ferrite-core/bench", "line-cmds"]
+# Remotes (MENU 0 2 7, `screens/remotes.rs`): RF remotes (OOK) with DIP switches, sent by PTT. Off by default.
+remotes = ["ferrite-core/remotes"]
 # TERM-38.1: the bench tests no tool calls (`fsk`, `synthfsk`). Without it a bench build knows them by
 # name only. Off in the tx-bench image (948 KB, ferrite#523); on in the simulator's bench build.
 bench-extra = ["bench", "ferrite-core/bench-extra"]

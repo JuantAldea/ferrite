@@ -30,6 +30,8 @@ path = "src/bin/record.rs"
 [features]
 # The fake radio's answers to the terminal's bench commands (decision 151); the sims are user builds without it.
 bench = ["ferrite-core/bench", "ferrite-app/bench", "ferrite-app/bench-extra"]
+# Remotes (MENU 0 2 7), with one made up.
+remotes = ["ferrite-app/remotes", "ferrite-store/remotes"]
 # The RM-08 (ferrite_core::model): its 320 x 240 screen.
 # Ferrite XL: the RT-950 Pro in 16 px text (ferrite_ui `ui-rt950xl`).
 ui-rt950xl = ["ferrite-ui/ui-rt950xl"]

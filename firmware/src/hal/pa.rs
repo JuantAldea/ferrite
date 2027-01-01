@@ -24,6 +24,7 @@ pub fn set(v: u8) {
 
 /// The PA drive switched while keyed (a fixed-code remote's frame, `tasks::radio::ook`): the data alone, channel 2 on already ([`set`] at the
 /// key-up's ramp). Dry TX holds it at 0 here too.
+#[cfg(all(feature = "tx", feature = "ook"))]
 pub fn key(v: u8) {
     let dry = crate::chan::DRY_TX.load(core::sync::atomic::Ordering::SeqCst);
     wr(DAC_DHR8R2, ferrite_core::txseq::pa_drive(v, dry) as u32);

@@ -20,6 +20,12 @@ default = ["sat-predict"]
 sat-predict = []
 # Transmit. Off until milestone 4: without it the build has no transmit code at all (the bk4829 crate's tx feature).
 tx = ["bk4829/tx", "ferrite-radio/tx"]
+# Remotes: an RF remote's DIP-switch code sent by PTT, its screen at MENU 0 2 7. Needs `tx` to send. Off by default.
+# `cargo fw --features tx,remotes`; `tools/mkbtf.sh tx remotes`.
+remotes = ["ferrite-core/remotes", "ferrite-app/remotes", "ferrite-store/remotes", "ook"]
+# The carrier switched on and off by TMR5 (tasks/radio/ook.rs): on with `remotes` and in bench builds (the test `ook`),
+# never by itself.
+ook = []
 # The RM-08 (ferrite_core::model): `cargo fw --features radio-rm08`. Not buildable yet: its board is plan step 4.
 # Ferrite XL: the RT-950 Pro in 16 px text (ferrite_ui `ui-rt950xl`).
 ui-rt950xl = ["ferrite-ui/ui-rt950xl"]
@@ -50,7 +56,7 @@ bringup = ["bench"]
 # playback, the suite, `afsk-bk` and its TMR5 bit clock), raw chip and memory access (`bk`, `si`, `mem`, `gpio`),
 # `rx both`, `mic`, the raw GPS sends and the Bluetooth queries. In the bring-up and tx-bench builds; the receive and
 # tx builds a user installs leave them out (their terminal says "not in this build").
-bench = ["ferrite-core/bench", "ferrite-app/bench", "ferrite-radio/bench", "ferrite-ui/prof", "cable-log", "line-cmds"]
+bench = ["ferrite-core/bench", "ferrite-app/bench", "ferrite-radio/bench", "ferrite-ui/prof", "cable-log", "line-cmds", "ook"]
 # The bench tests no tool in tools/ calls (TERM-38.1): `fsk` (TERM-43) and `synthfsk` (TERM-45), the BK4829 modem
 # and 4FSK experiments. Not in tx-bench or bringup, which must fit in 948 KB (ferrite#523); a special bench build adds
 # them: `tools/mkbtf.sh tx-bench bench-extra`.

@@ -141,6 +141,7 @@ impl Rig {
                 self.on_at = self.t;
             }
             self.r.take(&c);
+            #[cfg(feature = "remotes")]
             if matches!(c, RadioCmd::RemoteCode { .. }) {
                 // MENU 0 2 7: keyed, sent and unkeyed within the command
                 self.live.tx.codes_sent = self.live.tx.codes_sent.wrapping_add(1);

@@ -13,6 +13,9 @@ py := if path_exists(justfile_directory() / ".venv/bin/python") == "true" { just
 # The radio for keys, ui and term: a port or a name from radios.toml (`just radio=bench ui`); auto: FERRITE_PORT, the default, the only cable
 radio := "auto"
 
+# The RF remotes (MENU 0 2 7), a feature off by default, for the crates that build on the PC: `just test --features` and this
+remotes := "ferrite-core/remotes,ferrite-app/remotes,ferrite-store/remotes,ferrite-sim/remotes"
+
 _default:
     @just --list
 
@@ -41,6 +44,9 @@ test *args:
         # the reader's and restorer's built-in fonts and logo (ferrite-ui's name-fonts, logo-builtin; BACKUP-13.2)
         cargo nextest run -p ferrite-ui --features name-fonts,logo-builtin >> $log 2>&1 \
             && echo "image features: ok" || { echo "image features: FAILED"; grep -E "FAIL \[|panicked|^error" $log | tail -n 20; bad=1; }
+        # the RF remotes (MENU 0 2 7), a feature no build has unless asked: their tests, the screens and the menu with them
+        cargo nextest run $feat --features {{remotes}} -E 'test(remote) + test(ook) + test(golden) + test(keys_on_screens_60)' >> $log 2>&1 \
+            && echo "remotes: ok" || { echo "remotes: FAILED"; grep -E "FAIL \[|panicked|^error" $log | tail -n 20; bad=1; }
         {{py}} -m unittest -q tools/test_ffw.py >> $log 2>&1 && {{py}} -m unittest discover -q -s tools/tests >> $log 2>&1 \
             && echo "tools: ok" || { echo "tools: FAILED"; bad=1; }
         # The RM-08's bench test image: its pages' tests, then the image itself built, checked and packed; then the
@@ -71,8 +77,10 @@ _radio_dir radio:
 # Clippy on the host crates, the radio's build and the reader, warnings as errors
 lint:
     cargo clippy -q --all-targets -- -D warnings
+    cargo clippy -q --all-targets --features {{remotes}} -- -D warnings
     cargo fw-clippy -q -- -D warnings
     cargo fw-clippy -q --features tx -- -D warnings
+    cargo fw-clippy -q --features tx,remotes -- -D warnings
     cargo fw-clippy -q --features tx-bench -- -D warnings
     cargo fw-clippy -q --features bench -- -D warnings
     cargo fw-reader-clippy -q -- -D warnings

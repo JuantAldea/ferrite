@@ -205,6 +205,7 @@ pub fn run(scale: u32) {
     s.save("dtmf-memories");
     s.home();
     // A15a: the remotes, one ready to send, its switches being set, and a new one's, half typed.
+    #[cfg(feature = "remotes")]
     if !ferrite_core::model::NO_REMOTES {
         s.menu0(&[2, 7]);
         s.save("remotes");

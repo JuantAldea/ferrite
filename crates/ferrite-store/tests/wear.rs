@@ -197,6 +197,7 @@ fn console_writes_the_lists() {
         // DEC-24, LINK-75: the pager names likewise
         assert!(s.request(Op::PagerName(i, ferrite_app::pager::PagerName::check(1000 + i as u32, b"Pager").ok())));
     }
+    #[cfg(feature = "remotes")]
     for i in 0..ferrite_app::data::REMOTES {
         assert!(s.request(Op::Remote(i, Some(ferrite_app::data::Remote { switches: i as u32, ..Default::default() }))));
     }

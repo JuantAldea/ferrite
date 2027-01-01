@@ -75,6 +75,7 @@ pub const RF_BUSY_KEYED: u8 = 1;
 pub static DRY_TX: AtomicBool = AtomicBool::new(ferrite_core::model::DRY_ONLY);
 /// MENU 0 2 7: a remote's code may go on being sent (`App::code_on`). Written only by the UI task, before it hands the
 /// Radio task any command, as [`DRY_TX`]; read by the Radio task while it sends one, when it takes no command.
+#[cfg(feature = "remotes")]
 pub static CODE_ON: AtomicBool = AtomicBool::new(false);
 /// GPS-22 (TX audit F15): the Radio task drove PB10 low itself just before a key-up; the GPS task takes the pin
 /// back from there (`GpsPower::forced_low`).

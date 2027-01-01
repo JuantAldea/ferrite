@@ -11,6 +11,8 @@ description = "Ferrite's SPI-flash store: a fixed memory map of settings (A/B), 
 # The simulated NOR flash (with power cuts): the simulator and the tests. The firmware turns it off.
 default = ["std"]
 std = []
+# Remotes (MENU 0 2 7): their records, after the pager names. That place is theirs in every build.
+remotes = ["ferrite-app/remotes"]
 
 [dependencies]
 ferrite-core.workspace = true

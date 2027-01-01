@@ -116,6 +116,7 @@ pub enum RadioCmd {
     /// `slot`: the active one (only named in [`TxLive`]); its own settings don't matter. `switches`: 16 bits, the
     /// lowest byte first. Answered in
     /// [`TxLive::codes_sent`] or by a refusal.
+    #[cfg(feature = "remotes")]
     RemoteCode { slot: u8, kind: u8, button: u8, power: u8, packets: u8, switches: [u8; 2] },
     /// Sent just before each [`RadioCmd::Transmit`] key-up: the frequency the UI checked (offset, split and
     /// reverse applied), the region (an index into `txplan::Region::ALL`) and Extend TX, for the Radio task's own
@@ -573,6 +574,7 @@ pub struct TxLive {
     /// Counts each dialled sequence sent to the end ([`RadioCmd::DtmfSend`]): the UI unkeys when it moves.
     pub dtmf_sent: u8,
     /// Counts each press's packets sent to the end ([`RadioCmd::RemoteCode`]).
+    #[cfg(feature = "remotes")]
     pub codes_sent: u8,
     /// VOX hears speech (the tail included): the UI keys the active slot while it is set (VOX-13).
     pub voice: bool,
@@ -1459,8 +1461,8 @@ mod tests {
         // DTMF heard (DEC-6.1: 7 bytes a slot, 12 digits a nibble each) to 364; the slots the watch leaves out
         // (WATCH-16.2) and the APRS squelch's counts (SQL-19.4) to 372; the relay guard's refusals (SAFE-22.1, one
         // byte, 4 with alignment) to 376; the CW heard (DEC-25.1: 8 bytes a slot, 10 characters of 6 bits) to 400;
-        // the remotes' packets sent (MENU 0 2 7, one byte, 4 with alignment) to 404.
-        assert!(core::mem::size_of::<LiveAll>() <= 404, "{}", core::mem::size_of::<LiveAll>());
+        // the remotes' packets sent (MENU 0 2 7, `remotes`, one byte, 4 with alignment) to 404.
+        assert!(core::mem::size_of::<LiveAll>() <= 400 + 4 * cfg!(feature = "remotes") as usize, "{}", core::mem::size_of::<LiveAll>());
         // Each reader of the GPS watch keeps a copy of the fix; the sky list only the UI.
         assert!(core::mem::size_of::<GpsFix>() <= 32);
         assert!(core::mem::size_of::<GpsSky>() <= 81);

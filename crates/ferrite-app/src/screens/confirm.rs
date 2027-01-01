@@ -32,6 +32,7 @@ pub enum Ask {
     /// Delete a range preset, by index (MENU 0 1 4).
     DeletePreset(u8),
     /// Delete a remote, by its place (MENU 0 2 7).
+    #[cfg(feature = "remotes")]
     DeleteRemote(u8),
     /// The tone hint's tone is the RX tone now: set it as the TX tone too (TSRCH-16, as tone search's TSRCH-4).
     ToneTx(u16),
@@ -52,7 +53,9 @@ impl crate::screens::shared::MixIn for Ask {
         match *self {
             Ask::Reset { armed } => m.n(armed as u32),
             Ask::DeleteChannel(n) | Ask::DeleteZone(n) | Ask::ToneTx(n) => m.n(n as u32),
-            Ask::DeletePreset(n) | Ask::DeleteRemote(n) => m.n(n as u32),
+            Ask::DeletePreset(n) => m.n(n as u32),
+            #[cfg(feature = "remotes")]
+            Ask::DeleteRemote(n) => m.n(n as u32),
             Ask::CopyToVfo | Ask::AcceptCal | Ask::ClearSkips | Ask::ClearRecent => m,
         }
     }
@@ -89,6 +92,7 @@ pub(crate) fn words(ask: Ask) -> (&'static str, Option<Txt>, Txt, &'static str) 
         Ask::DeleteChannel(_) => ("Delete this channel?", None, txt!("Every other channel, and the zone it was in."), "Delete"),
         Ask::DeleteZone(_) => ("Delete this zone?", None, txt!("Its channels: they move to no zone and stay in All."), "Delete"),
         Ask::DeletePreset(_) => ("Delete this range?", Some(txt!("Its skipped frequencies too.")), txt!("Every other range preset, and the channels."), "Delete"),
+        #[cfg(feature = "remotes")]
         Ask::DeleteRemote(_) => ("Delete this remote?", None, txt!("Every other remote."), "Delete"),
         Ask::ClearSkips => ("Clear the skip list?", None, txt!("The channels and frequencies themselves, and the range presets."), "Clear"),
         Ask::ClearRecent => ("Clear the recent list?", None, txt!("The HF VFOs and your channels."), "Clear"),
@@ -169,6 +173,7 @@ impl View for Confirm {
                         app.screen = Screen::ScanLists(super::scanlists::ScanLists { cur: Default::default(), ..s });
                     }
                 }
+                #[cfg(feature = "remotes")]
                 Ask::DeleteRemote(i) => {
                     if store.data().request(Op::Remote(i, None)) {
                         app.toast_t(b"Remote", txt!("deleted"));

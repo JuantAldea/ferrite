@@ -22,6 +22,8 @@ pub mod io;
 pub mod logs;
 pub mod members;
 pub mod records;
+#[cfg(feature = "remotes")]
+pub mod remotes;
 pub mod restore;
 pub mod sats;
 pub mod scratch;

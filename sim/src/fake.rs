@@ -101,6 +101,7 @@ pub const STATIONS: [Station; 6] = [
 ];
 
 /// A remote's packet, ms (four frames of 22 ms).
+#[cfg(feature = "remotes")]
 const CODE_MS: u32 = 88;
 
 /// Three slots: A has a signal 3 s in every 10, B one for 2 s in every 25 (a watched slot opening), C scans.
@@ -108,7 +109,9 @@ pub struct FakeRadio {
     pub live: LiveAll,
     /// `App::code_on`, as the firmware's Radio task reads it, and a remote's code going out: until when (None: while
     /// that is on).
+    #[cfg(feature = "remotes")]
     pub code_on: bool,
+    #[cfg(feature = "remotes")]
     code: Option<Option<u32>>,
     /// No stations on the air (the simulators' LED demo: a dark screen stays dark).
     pub quiet: bool,
@@ -219,7 +222,9 @@ impl FakeRadio {
         path.rx(Rx::Bk(Sel::rx(live.slots[0].freq)), Cause::ActiveSlot, 0, &mut Steps::default()).ok();
         FakeRadio {
             live,
+            #[cfg(feature = "remotes")]
             code_on: false,
+            #[cfg(feature = "remotes")]
             code: None,
             paged_at: 0.0,
             quiet: false,
@@ -322,7 +327,7 @@ impl FakeRadio {
         };
         let now = self.ms();
         let r = self.seq.key(&req, &mut self.path, now, &mut Steps::default());
-        self.live.tx = TxLive { keyed: r.is_ok(), slot, mic: 0, refused: r.err(), refusals: self.live.tx.refusals.wrapping_add(r.is_err() as u8), dtmf_sent: self.live.tx.dtmf_sent, codes_sent: self.live.tx.codes_sent, voice: self.live.tx.voice, ptt_stuck: self.live.tx.ptt_stuck, mic_src: 0 };
+        self.live.tx = TxLive { keyed: r.is_ok(), slot, mic: 0, refused: r.err(), refusals: self.live.tx.refusals.wrapping_add(r.is_err() as u8), dtmf_sent: self.live.tx.dtmf_sent, #[cfg(feature = "remotes")] codes_sent: self.live.tx.codes_sent, voice: self.live.tx.voice, ptt_stuck: self.live.tx.ptt_stuck, mic_src: 0 };
     }
 
     fn unkey(&mut self) {
@@ -409,6 +414,7 @@ impl FakeRadio {
             RadioCmd::Transmit { on: false, .. } | RadioCmd::TxCut { .. } => self.unkey(),
             RadioCmd::TransmitData { slot, on: true, .. } => self.key(slot, Kind::Data),
             RadioCmd::TransmitData { on: false, .. } => self.unkey(),
+            #[cfg(feature = "remotes")]
             RadioCmd::RemoteCode { slot, packets, .. } => {
                 self.key(slot, Kind::Data);
                 if self.live.tx.keyed {
@@ -732,6 +738,7 @@ impl FakeRadio {
             self.unkey();
         }
         // MENU 0 2 7: the remote's packets are out, or its PTT is let go
+        #[cfg(feature = "remotes")]
         if self.code.is_some_and(|end| end.map_or(!self.code_on, |end| now >= end)) {
             self.code = None;
             self.unkey();

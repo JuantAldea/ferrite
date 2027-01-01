@@ -39,6 +39,7 @@ SLOW_CALLS = {
     "ferrite_core::same::": "a SAME header parsed, once per finished burst (DEC-19)",
     "Radio>::remote_code": "a remote's button: its code, key-up and unkey, once a press (MENU 0 2 7)",
     "Radio>::ook_run": "a code going out: set up once, then a look every 20 ms; TMR5's interrupt, fast, times it",
+    "ook::ook_off": "a code's run over: once a press, or once for `ook`'s (TMR5's interrupt doesn't call it)",
     "ook::Code>::frame_us": "how long a code's frame lasts: once a press, or when `ook` is typed",
 }
 # Slow tables that interrupt context reads on purpose: none of them per sample or per tick. Each entry is (regex,

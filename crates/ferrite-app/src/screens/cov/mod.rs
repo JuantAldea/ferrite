@@ -48,6 +48,7 @@ mod opts;
 mod pin;
 mod posentry;
 mod probe;
+#[cfg(feature = "remotes")]
 mod remotes;
 mod samecodes;
 mod autoreply;

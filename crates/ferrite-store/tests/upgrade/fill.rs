@@ -400,6 +400,7 @@ pub fn fill() -> SimFlash {
     }
     //@}
     //@{ Remote\(u8
+    #[cfg(feature = "remotes")]
     for i in 0..ferrite_app::data::REMOTES {
         let name = Buf::from(format!("Remote {i:02}").as_bytes());
         assert!(s.request(Op::Remote(i, Some(ferrite_app::data::Remote { kind: 0, power: i % 3, packets: i * 11, name, switches: 0x155 + i as u32 }))));
@@ -694,7 +695,9 @@ pub fn read(s: &Store) -> (Out, App) {
     }
     //@}
     //@{ Remote\(u8
+    #[cfg(feature = "remotes")]
     o.group("remotes");
+    #[cfg(feature = "remotes")]
     for i in 0..ferrite_app::data::REMOTES {
         let Some(r) = s.remote(i) else { continue };
         o.row(i, obj! { "kind": r.kind, "power": r.power, "name": t(r.name.as_bytes()), "switches": r.switches });

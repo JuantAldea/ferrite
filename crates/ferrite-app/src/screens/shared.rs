@@ -331,13 +331,13 @@ pub(crate) use mix_enum;
 /// [`MixIn`] for enums with fields: the variant's number, then its field. Every variant is listed, so one added
 /// later doesn't build until it's here too.
 macro_rules! mix_variants {
-    ($($t:ident { $($v:ident $(($($p:ident),+))?),* $(,)? })*) => {$(
+    ($($t:ident { $($(#[$a:meta])* $v:ident $(($($p:ident),+))?),* $(,)? })*) => {$(
         impl $crate::screens::shared::MixIn for $t {
             #[inline(never)]
             fn mix(&self, m: $crate::screens::shared::Mix) -> $crate::screens::shared::Mix {
                 let m = m.n($crate::screens::shared::variant(self));
                 match self {
-                    $($t::$v $(($($p),+))? => m $($(.h($p))+)?,)*
+                    $($(#[$a])* $t::$v $(($($p),+))? => m $($(.h($p))+)?,)*
                 }
             }
         }

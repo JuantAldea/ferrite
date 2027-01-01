@@ -13,13 +13,12 @@
 //! no chip, until the last packet is out ([`Radio::ook_run`]). It takes no command meanwhile: the UI ends a run through
 //! `chan::CODE_ON`, and the sequencer's limits (the time, the duty, the battery) are looked at here.
 //!
+//! In builds with the `remotes` feature, and bench builds for the test; the others have `ook_none.rs`.
+//!
 //! The interrupt and what it calls run from the fast flash, the rest from the slow one (memory.x).
 use super::*;
 use bk4829::reg;
 use core::cell::RefCell;
-use core::future::Future;
-use core::pin::Pin;
-use core::task::{Context, Poll};
 use critical_section::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex as M;
 use embassy_sync::signal::Signal;
@@ -118,8 +117,9 @@ fn ook_off(sw: &mut Switch) {
 
 /// One poll of `f`, never built into its caller's: the compiler otherwise merges an async step into the one that waits for
 /// it, here [`Radio::cmd`]'s, which is fast. On its own, memory.x puts it in slow flash by the name of `f`.
+#[cfg(feature = "remotes")]
 #[inline(never)]
-pub(super) fn apart<F: Future>(f: Pin<&mut F>, cx: &mut Context<'_>) -> Poll<F::Output> {
+pub(super) fn apart<F: core::future::Future>(f: core::pin::Pin<&mut F>, cx: &mut core::task::Context<'_>) -> core::task::Poll<F::Output> {
     f.poll(cx)
 }
 
@@ -135,6 +135,8 @@ pub(super) struct OokState {
     power: u8,
     /// A remote's (MENU 0 2 7), not the bench test's.
     remote: bool,
+    /// The key-up being made is for it, not one with data of its own.
+    armed: bool,
     /// Keyed, its packet not sent yet.
     due: bool,
     sent: u32,
@@ -142,16 +144,26 @@ pub(super) struct OokState {
     chip: Option<u8>,
 }
 
-impl OokState {
-    /// The key-up is a remote's: on the remote's frequency, nothing of the slot's.
-    pub(super) fn remote(&self) -> bool {
-        self.remote
-    }
+/// A remote's run goes on: its PTT held, its page open (`App::code_on`).
+#[cfg(feature = "remotes")]
+fn goes_on() -> bool {
+    crate::chan::CODE_ON.load(core::sync::atomic::Ordering::SeqCst)
+}
+/// The bench test's alone: one packet, never cut.
+#[cfg(not(feature = "remotes"))]
+fn goes_on() -> bool {
+    true
 }
 
 impl Radio {
+    /// The key-up is a remote's: on the remote's frequency, nothing of the slot's.
+    pub(super) fn ook_remote(&self) -> bool {
+        self.ook.remote
+    }
+
     /// A remote's button (MENU 0 2 7): keyed at `power`, its packets, unkeyed, all here, so PTT held longer sends no more
     /// (0 packets: until it is let go). The plan (`TxPlan`) came just before.
+    #[cfg(feature = "remotes")]
     pub(super) async fn remote_code(&mut self, slot: u8, kind: u8, button: u8, power: u8, packets: u8, switches: [u8; 2]) {
         let [a, b] = switches;
         let power = power.min(2);
@@ -194,13 +206,18 @@ impl Radio {
         DebugAns::Ook(Report { code: self.ook.code, sent: self.ook.sent })
     }
 
-    /// The power level of a key-up that sends the code; None: an ordinary key-up.
-    pub(super) fn ook_armed(&self) -> Option<u8> {
-        self.ook.code.map(|_| self.ook.power)
+    /// A key-up begins, `data` its power level if it has data to send. Without, one that sends the code is a data key-up
+    /// too, at the code's power.
+    pub(super) fn ook_arm(&mut self, data: Option<u8>) -> Option<u8> {
+        self.ook.armed = data.is_none() && self.ook.code.is_some();
+        if self.ook.armed { Some(self.ook.power) } else { data }
     }
 
-    /// Keyed on chip `n`: the microphone off, nothing modulating the carrier.
+    /// Keyed on chip `n`: if to send the code, the microphone off, nothing modulating the carrier.
     pub(super) fn ook_key_up(&mut self, n: u8) {
+        if !self.ook.armed {
+            return;
+        }
         radio_chip::keyed_quiet(self.chip(n));
         (self.ook.chip, self.ook.due) = (Some(n), true);
         log(b"ook on chip ", n as u32);
@@ -232,7 +249,7 @@ impl Radio {
                 ook_off(&mut sw);
                 return log(b"ook run cut, ms ", ms as u32);
             }
-            if remote && !ended && !crate::chan::CODE_ON.load(core::sync::atomic::Ordering::SeqCst) {
+            if remote && !ended && !goes_on() {
                 ended = true;
                 frames -= critical_section::with(|cs| RUN.borrow_ref_mut(cs).as_mut().map_or(0, |r| r.edges.end_packet(per)));
                 most = most.min(ms + ms_of(per));
@@ -241,7 +258,8 @@ impl Radio {
                 limits = ms + LIMITS_MS;
                 if let Some((e, st)) = self.ook_limit() {
                     ook_off(&mut sw); // the bus is the task's again, for the unkey's steps
-                    return self.tx_event(e, &st).await;
+                    self.run(&st).await;
+                    return self.tx_ended(e);
                 }
             }
         }
