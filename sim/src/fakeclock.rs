@@ -97,6 +97,7 @@ impl FakeGps {
         Entry {
             at_s: (i as u16 + 1) * 60,
             navs: 60,
+            unsure: 0,
             drift: gps * 30,
             facc: 300,
             tone: (FAST * 1e4) as i32 - mcu + off,

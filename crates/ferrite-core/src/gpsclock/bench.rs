@@ -32,7 +32,7 @@ impl Default for Log {
 
 impl Log {
     pub const fn new() -> Self {
-        const NONE: Entry = Entry { at_s: 0, navs: 0, drift: 0, facc: 0, tone: 0, tone_err: 0, bits: 0, bits_err: 0, edges: false, temp: 0 };
+        const NONE: Entry = Entry { at_s: 0, navs: 0, unsure: 0, drift: 0, facc: 0, tone: 0, tone_err: 0, bits: 0, bits_err: 0, edges: false, temp: 0 };
         Log { n: 0, dropped: 0, entries: [NONE; SPANS] }
     }
 

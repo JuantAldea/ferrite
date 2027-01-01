@@ -1043,7 +1043,7 @@ fn rate_line(r: &ferrite_core::gpsclock::bits::Report, m: &ferrite_core::gpscloc
             r.gaps.iter().for_each(|&g| put!(out, " {}", g));
         }
         _ => {
-            put!(out, "  clock: {} reports,", m.navs);
+            put!(out, "  clock: {} reports, {} unsure,", m.navs, m.unsure);
             wide(b" last ", m.bias as i64, out);
             wide(b" sum ", m.bias_sum, out);
             put!(out, " variance {}; taken {}, refused {}", m.facc, m.acks, m.nacks);
@@ -1060,7 +1060,7 @@ fn minute_line(e: &ferrite_core::gpsclock::minutes::Entry, out: &mut Line) {
     wide(b" bits ", e.bits as i64, out);
     put!(out, " +-{} {},", e.bits_err, if e.edges { "edges" } else { "irq" });
     wide(b" drift ", e.drift as i64, out);
-    put!(out, " var {} x{},", e.facc, e.navs);
+    put!(out, " var {} x{} of {},", e.facc, e.navs - e.unsure, e.navs);
     wide(b" ", e.temp as i64, out);
     out.push(b" C/10");
 }

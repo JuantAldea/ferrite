@@ -105,8 +105,8 @@ def parse_rate(text):
     m = re.search(r"tone: (\d+) blocks, cut (\d+), weak (\d+), level (\d+), sxx (-?\d+) sxy (-?\d+)", text)
     r.update(zip(("blocks", "cuts", "weak", "level"), map(int, m.groups()[:4])))
     r["tone"] = int(m[5]), int(m[6])
-    m = re.search(r"clock: (\d+) reports, last (-?\d+) sum (-?\d+) variance (\d+); taken (\d+), refused (\d+)", text)
-    r.update(zip(("navs", "bias", "bias_sum", "facc", "acks", "nacks"), map(int, m.groups())))
+    m = re.search(r"clock: (\d+) reports,(?: (\d+) unsure,)? last (-?\d+) sum (-?\d+) variance (\d+); taken (\d+), refused (\d+)", text)
+    r.update(zip(("navs", "unsure", "bias", "bias_sum", "facc", "acks", "nacks"), (int(n or 0) for n in m.groups())))
     return r
 
 
@@ -119,15 +119,16 @@ def slope_ppm(a, b, name):
 
 
 def parse_log(text):
-    """`gps rate log`: the minutes, rates in ppm, and how many were dropped."""
+    """`gps rate log`: the minutes, rates in ppm, and how many were dropped. Of a minute's `of` clock reports `navs` count, those
+    the module was sure of (builds before that was looked at, and tests/gps/outside.txt: all of them)."""
     head = re.search(r"log: (\d+) minutes with a fix, (\d+) dropped", text)
     if not head:
         raise ValueError(text.strip())
     out = []
-    for m in re.finditer(r"(\d+) s: tone (-?\d+) \+-(\d+), bits (-?\d+) \+-(\d+) (edges|irq), drift (-?\d+) var (\d+) x(\d+), (-?\d+) C/10", text):
-        at, tone_, tone_err, bits, bits_err, drift, var, n, temp = (int(m[k]) for k in (1, 2, 3, 4, 5, 7, 8, 9, 10))
+    for m in re.finditer(r"(\d+) s: tone (-?\d+) \+-(\d+), bits (-?\d+) \+-(\d+) (edges|irq), drift (-?\d+) var (\d+) x(\d+)(?: of (\d+))?, (-?\d+) C/10", text):
+        at, tone_, tone_err, bits, bits_err, drift, var, n, of, temp = (int(m[k] or m[9]) for k in (1, 2, 3, 4, 5, 7, 8, 9, 10, 11))
         out.append({"at": at, "tone": tone_ / 1e4, "tone_err": tone_err / 1e4, "bits": bits / 1e4, "bits_err": bits_err / 1e4,
-                    "edges": m[6] == "edges", "drift": drift / PER_PPM, "var": var, "navs": n, "temp": temp / 10})
+                    "edges": m[6] == "edges", "drift": drift / PER_PPM, "var": var, "navs": n, "of": of, "temp": temp / 10})
     if len(out) != int(head[1]):
         raise ValueError(f"{len(out)} of {head[1]} minutes read: read it again")
     return out, int(head[2])
@@ -338,7 +339,7 @@ def start(b):
 
 def show(r):
     """One line on how it stands."""
-    print(f"  {r['secs']:4d} s: {r['bytes']} bytes, {r['runs']} bursts, {r['navs']} clock reports; tone {r['blocks'] / 50:.0f} s, {r['cuts']} jumps, {r['weak']} weak")
+    print(f"  {r['secs']:4d} s: {r['bytes']} bytes, {r['runs']} bursts, {r['navs']} clock reports, {r['unsure']} unsure; tone {r['blocks'] / 50:.0f} s, {r['cuts']} jumps, {r['weak']} weak")
 
 
 def answer(b, known):
@@ -357,7 +358,7 @@ def answer(b, known):
         return
     for e in log:
         print(f"  {e['at']:4d} s {e['temp']:5.1f} C: tone {e['tone']:+.3f} +- {e['tone_err']:.3f}, bits {e['bits']:+.3f} +- {e['bits_err']:.3f} ppm long"
-              + ("" if e["edges"] else " (by the interrupts only)") + f", module's drift {e['drift']:+.3f} (variance {e['var'] / 1000:.3f}, {e['navs']} reports)")
+              + ("" if e["edges"] else " (by the interrupts only)") + f", module's drift {e['drift']:+.3f} (variance {e['var'] / 1000:.3f}, {e['navs']} of {e['of']} reports sure)")
     got = verdict(log, known)
     if not got:
         print(f"no divider known here gives bits {np.mean([e['bits'] for e in log]):+.1f} ppm long")

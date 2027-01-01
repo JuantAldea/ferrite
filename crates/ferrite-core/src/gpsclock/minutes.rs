@@ -16,8 +16,10 @@ pub struct Reports {
 pub struct Entry {
     /// Its end, seconds since the start.
     pub at_s: u16,
-    /// NAV-CLOCK: how many, the mean clock drift and the last variance ([`module::Report::bias`], [`module::Report::facc`]).
+    /// NAV-CLOCK: how many, and how many of them were left out, the module not sure of them; the others' mean clock drift, and
+    /// the last variance ([`module::Report::bias`], [`module::Report::facc`]).
     pub navs: u16,
+    pub unsure: u16,
     pub drift: i32,
     pub facc: u32,
     /// The 26 MHz crystal less the 8 MHz one.
@@ -33,18 +35,20 @@ pub struct Entry {
 }
 
 impl Entry {
-    /// The minute from `a` to `b`, or None: too few reports of the module's clock, or too little tone or bytes timed.
+    /// The minute from `a` to `b`, or None: too few reports of the module's clock that it is sure of (half the seconds: the
+    /// drift moves by less than 0.01 ppm a minute, so it doesn't matter which), or too little tone or bytes timed.
     pub fn of(a: &Reports, b: &Reports, temp: i16) -> Option<Entry> {
-        let (navs, blocks, bytes) = (b.module.navs - a.module.navs, b.chip.blocks.checked_sub(a.chip.blocks)?, b.bits.bytes - a.bits.bytes);
-        if navs < SPAN_MS / 2000 || blocks < SPAN_MS / 40 {
+        let (navs, unsure) = (b.module.navs - a.module.navs, b.module.unsure - a.module.unsure);
+        let (sure, blocks, bytes) = (navs - unsure as u32, b.chip.blocks.checked_sub(a.chip.blocks)?, b.bits.bytes - a.bits.bytes);
+        if sure < SPAN_MS / 2000 || blocks < SPAN_MS / 40 {
             return None;
         }
         let edges = (b.bits.odd - a.bits.odd) * 10 <= bytes;
         let (before, after) = if edges { (&a.bits.fine, &b.bits.fine) } else { (&a.bits.coarse, &b.bits.coarse) };
         let (bits, bits_err) = after.slope(before, bytes, bits::PER_E4)?;
         let (tone, tone_err) = b.chip.line.slope(&a.chip.line, blocks, chip::PER_E4)?;
-        let drift = ((b.module.bias_sum - a.module.bias_sum) / navs as i64) as i32;
-        Some(Entry { at_s: b.bits.secs as u16, navs: navs as u16, drift, facc: b.module.facc, tone, tone_err, bits, bits_err, edges, temp })
+        let drift = ((b.module.bias_sum - a.module.bias_sum) / sure as i64) as i32;
+        Some(Entry { at_s: b.bits.secs as u16, navs: navs as u16, unsure, drift, facc: b.module.facc, tone, tone_err, bits, bits_err, edges, temp })
     }
 }
 
@@ -57,7 +61,7 @@ pub(super) const SETTLE_S: u32 = 5;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Over {
     Good(Entry),
-    /// Too little tone or bytes timed, or too few reports of the module's clock.
+    /// Too little tone or bytes timed, or too few reports of the module's clock that it is sure of.
     Poor,
     /// The module has never reported its clock: it isn't one this knows.
     NoClock,
@@ -108,6 +112,7 @@ impl Minutes {
 pub(super) mod tests {
     use super::super::bits::BIT;
     use super::super::line::Line;
+    use super::super::module::Frame;
     use super::*;
 
     /// A minute's sums on top of `r`'s: the tone `tone` ppm fast, the bits `bits` ppm long, the module's drift `bias`.
@@ -142,6 +147,35 @@ pub(super) mod tests {
         };
         assert!(matches!(end(60, true, true), Over::Good(_)));
         assert_eq!((end(0, true, true), end(9, true, true), end(60, false, true), end(60, true, false)), (Over::NoClock, Over::Poor, Over::Poor, Over::Lost));
+    }
+
+    /// A minute whose module is sure of its clock but in the seconds of `unsure`, when it is 2.6 ppm off and says so.
+    fn with_unsure(unsure: impl Fn(u32) -> bool) -> Over {
+        let (mut m, mut r) = (Minutes::new(), Reports::default());
+        r.bits.secs = SETTLE_S;
+        m.look(0, true, &r, 0);
+        minute(&mut r, 1.0, 1.0, 0);
+        r.module = module::Report::default();
+        for s in 0..60 {
+            let drift = -7_400 - 32 * s as i32; // as it went by the window, Jan 1, 2027
+            r.module.frame(if unsure(s) { Frame::Clock { bias: drift + 790_000, facc: 629_273_408 } } else { Frame::Clock { bias: drift, facc: 34 } });
+        }
+        m.look(SPAN_MS, true, &r, 0).unwrap()
+    }
+
+    /// Seconds the module isn't sure of are left out of the minute, wherever they are, and it says how many; with fewer than
+    /// half left it is no use, and that isn't a module that never reports its clock.
+    #[test]
+    fn unsure_seconds_do_not_count() {
+        let Over::Good(all) = with_unsure(|_| false) else { panic!() };
+        assert_eq!((all.navs, all.unsure, all.drift), (60, 0, -8_344));
+        for (k, unsure) in [(1, 59..60), (1, 20..21), (10, 0..10), (30, 30..60), (30, 0..30)] {
+            let Over::Good(e) = with_unsure(|s| unsure.contains(&s)) else { panic!("{unsure:?}") };
+            assert_eq!((e.navs, e.unsure), (60, k), "{unsure:?}");
+            // within 0.002 ppm of the whole minute's, at worst
+            assert!((e.drift - all.drift).abs() <= 500, "{unsure:?}: {} and {}", e.drift, all.drift);
+        }
+        assert_eq!((with_unsure(|s| s < 31), with_unsure(|_| true)), (Over::Poor, Over::Poor));
     }
 
     /// The edges not fitting, the interrupts' sums count, and the entry says so.

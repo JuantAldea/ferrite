@@ -11,6 +11,8 @@
 //! - **The trims aren't in it:** they are in the words the chips tune to, and the tone isn't one. So the crystal's error is
 //!   always the bare one, and [`Answer::left`] adds the trims for what the radio is off now. It also means that this can't
 //!   check a trim once it is set, as TETRA does.
+//! - **Seconds the module isn't sure of don't count:** it reports its clock each second with a variance, and only those within
+//!   0.01 ppm are in the minute's mean ([`module::Report::frame`]). A minute needs half of its seconds.
 //! - **When it ends:** the last [`NEED`] good minutes agree, or none do in [`MOST`]; or there is no fix for a whole minute
 //!   in [`WAIT_MS`]. The sum is the same whatever the crystals do, so a gap between two minutes doesn't matter.
 //!
@@ -66,10 +68,9 @@ pub struct Minute {
 }
 
 impl Minute {
-    /// None: of no use. The bits timed by the interrupts alone, a rough fit, or a clock report that is no measurement: with
-    /// no satellites the module repeats a stored value, its variance 0.
+    /// None: of no use, the bits timed by the interrupts alone or a rough fit.
     pub fn of(e: &Entry) -> Option<Minute> {
-        if !e.edges || e.facc == 0 || e.tone_err > ROUGH || e.bits_err > ROUGH {
+        if !e.edges || e.tone_err > ROUGH || e.bits_err > ROUGH {
             return None;
         }
         // (the design's share of the rest: 6 in 100,000)
@@ -313,6 +314,7 @@ mod tests {
                 log.push(Entry {
                     at_s: at as u16,
                     navs: navs as u16,
+                    unsure: 0,
                     drift,
                     facc: var as u32,
                     tone,
@@ -497,7 +499,7 @@ mod tests {
     fn minutes_of_no_use() {
         let e = entry(0.09, -2.0, 0.0, KNOWN);
         assert!(Minute::of(&e).is_some());
-        for bad in [Entry { edges: false, ..e }, Entry { facc: 0, ..e }, Entry { tone_err: ROUGH + 1, ..e }, Entry { bits_err: ROUGH + 1, ..e }] {
+        for bad in [Entry { edges: false, ..e }, Entry { tone_err: ROUGH + 1, ..e }, Entry { bits_err: ROUGH + 1, ..e }] {
             assert_eq!(Minute::of(&bad), None, "{bad:?}");
         }
     }

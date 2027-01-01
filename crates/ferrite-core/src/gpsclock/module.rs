@@ -13,12 +13,17 @@ pub enum Frame {
     Ack(bool),
 }
 
+/// The largest variance a clock report counts with, thousandths: 0.01 ppm, squared (300 a ppm). On the radio, Jan 1, 2027,
+/// it was 1,682 at most, but for one second at 629,273,408 (2.6 ppm), which would put its whole minute 0.04 ppm off.
+const SURE: u32 = 9_000;
+
 /// What the module has said since the start.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Report {
-    /// NAV-CLOCK: how many, the last clock drift and the sum of all (thousandths of the module's unit, 300 a ppm by its
-    /// protocol's AID-INI), and its last variance (thousandths).
+    /// NAV-CLOCK: how many, and how many of them the module wasn't sure of; the last clock drift and its variance, and the
+    /// sum of the drifts it was sure of (thousandths of its unit, 300 a ppm by its protocol's AID-INI).
     pub navs: u32,
+    pub unsure: u16,
     pub bias: i32,
     pub bias_sum: i64,
     pub facc: u32,
@@ -28,13 +33,18 @@ pub struct Report {
 }
 
 impl Report {
-    /// A frame it sent.
+    /// A frame it sent. A clock report counts if the module is sure of it: a variance past [`SURE`] is a guess, and with no
+    /// satellites it repeats a stored value, its variance 0.
     pub fn frame(&mut self, f: Frame) {
         match f {
             Frame::Clock { bias, facc } => {
                 self.navs += 1;
                 (self.bias, self.facc) = (bias, facc);
-                self.bias_sum += bias as i64;
+                if (1..=SURE).contains(&facc) {
+                    self.bias_sum += bias as i64;
+                } else {
+                    self.unsure = self.unsure.saturating_add(1);
+                }
             }
             Frame::Ack(true) => self.acks = self.acks.saturating_add(1),
             Frame::Ack(false) => self.nacks = self.nacks.saturating_add(1),
@@ -203,14 +213,16 @@ mod tests {
         assert_eq!(got, [Frame::Clock { bias: -150_250, facc: 500 }, Frame::Ack(true), Frame::Clock { bias: 300_000, facc: 900_000 }]);
     }
 
-    /// What it says is counted, and its drift added up.
+    /// What it says is counted, and its drift added up where it is sure of it.
     #[test]
     fn what_it_says() {
         let mut r = Report::default();
-        for f in [Frame::Clock { bias: -150_250, facc: 500 }, Frame::Ack(true), Frame::Clock { bias: 300_000, facc: 900_000 }] {
+        let clock = |bias, facc| Frame::Clock { bias, facc };
+        for f in [clock(-150_250, 500), Frame::Ack(true), clock(300_000, SURE), clock(7, SURE + 1), clock(790_000, 629_273_408), clock(-5_480, 0)] {
             r.frame(f);
         }
-        assert_eq!((r.navs, r.bias, r.facc, r.bias_sum, r.acks, r.nacks), (2, 300_000, 900_000, 149_750, 1, 0));
+        assert_eq!((r.navs, r.unsure, r.bias_sum), (5, 3, 149_750));
+        assert_eq!((r.bias, r.facc, r.acks, r.nacks), (-5_480, 0, 1, 0), "the last one, whatever it is");
     }
 
     /// CFG-MSG as the protocol adds it up: ckSum = (id << 24) + (class << 16) + len, then the payload's words.

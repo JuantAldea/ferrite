@@ -1143,7 +1143,7 @@ fn regs(r: DebugReq) -> DebugAns {
         // An hour's sums, and a module whose crystal is half a ppm off.
         DebugReq::GpsRate(ferrite_core::gpsclock::bench::Ask::Log(i)) => {
             use ferrite_core::gpsclock::minutes::Entry;
-            let e = Entry { at_s: 120, navs: 60, drift: -150_250, facc: 900, tone: 20_432, tone_err: 35, bits: -15_623_456, bits_err: 120, edges: true, temp: 245 };
+            let e = Entry { at_s: 120, navs: 60, unsure: 2, drift: -150_250, facc: 900, tone: 20_432, tone_err: 35, bits: -15_623_456, bits_err: 120, edges: true, temp: 245 };
             DebugAns::GpsLog { n: 3, dropped: 1, entry: (i < 3).then_some(Entry { at_s: 120 + 60 * i as u16, edges: i != 1, ..e }) }
         }
         #[cfg(feature = "bench")]
@@ -1165,7 +1165,7 @@ fn regs(r: DebugReq) -> DebugAns {
                 coarse: Line { sxx: 7_500_000_000_000, sxy: -46_000_000_000, sse: 900_000_000_000 },
                 ..bits::Report::default()
             };
-            DebugAns::GpsRate(bits, module::Report { navs: 3600, bias: -150_250, bias_sum: -540_000_000, facc: 900, acks: 2, nacks: 0 })
+            DebugAns::GpsRate(bits, module::Report { navs: 3600, unsure: 12, bias: -150_250, bias_sum: -540_000_000, facc: 900, acks: 2, nacks: 0 })
         }
     }
 }
@@ -1439,7 +1439,7 @@ fn terminal_gps_rate() {
             "  interrupts: sxx 7500000000000 sxy -46000000000 sse 900000000000",
             "  gaps by eighths of a bit: 9 0 0 0 0 0 0 4",
             "  tone: 180000 blocks, cut 2, weak 1, level 655, sxx 900000000 sxy 1060000000000",
-            "  clock: 3600 reports, last -150250 sum -540000000 variance 900; taken 2, refused 0",
+            "  clock: 3600 reports, 12 unsure, last -150250 sum -540000000 variance 900; taken 2, refused 0",
         ] {
             assert!(raw.contains(line), "{c}: {line}: {raw}");
         }
@@ -1463,7 +1463,7 @@ fn terminal_gps_rate_log() {
     let raw = r.raw();
     for line in [
         "  log: 3 minutes with a fix, 1 dropped (1/10000 ppm)",
-        "  120 s: tone 20432 +-35, bits -15623456 +-120 edges, drift -150250 var 900 x60, 245 C/10",
+        "  120 s: tone 20432 +-35, bits -15623456 +-120 edges, drift -150250 var 900 x58 of 60, 245 C/10",
         "  180 s: tone 20432 +-35, bits -15623456 +-120 irq, drift",
         "  240 s: tone",
     ] {

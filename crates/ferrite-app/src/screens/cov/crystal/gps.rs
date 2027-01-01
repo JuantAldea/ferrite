@@ -11,6 +11,7 @@ fn minute(i: i32, ppm: f64) -> Over {
     Over::Good(Entry {
         at_s: 60,
         navs: 60,
+        unsure: 0,
         drift: gps * 30,
         facc: 300,
         tone: (ppm * 1e4).round() as i32 - mcu,
