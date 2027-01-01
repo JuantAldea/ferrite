@@ -71,6 +71,9 @@ pub enum Kind {
     /// answer (TERM-36).
     Gps { id: u8, arg: u16, quiet: bool },
     #[cfg(feature = "bench")]
+    /// `gps rate [on|off|log]`: the GPS module's bit rate and the BK4829's tone by the radio's clock.
+    GpsRate(ferrite_core::gpsclock::bench::Ask),
+    #[cfg(feature = "bench")]
     /// `bk settle [WAKE [SLEEP]]`: the BK4829 settle waits (TERM-31), set or asked.
     Settle(Option<ferrite_core::settle::Settle>),
     #[cfg(feature = "bench")]
@@ -200,6 +203,10 @@ impl Job {
             Kind::Bt08(ask) => DebugReq::Bt08 { ask, i: self.done as u8 },
             #[cfg(feature = "bench")]
             Kind::Gps { id, arg, quiet } => DebugReq::Gps { id, arg, quiet },
+            #[cfg(feature = "bench")]
+            Kind::GpsRate(ferrite_core::gpsclock::bench::Ask::Log(_)) => DebugReq::GpsRate(ferrite_core::gpsclock::bench::Ask::Log(self.done as u8)),
+            #[cfg(feature = "bench")]
+            Kind::GpsRate(ask) => DebugReq::GpsRate(if self.done == 0 { ask } else { ferrite_core::gpsclock::bench::Ask::Tone }),
             #[cfg(feature = "bench")]
             Kind::Settle(s) => DebugReq::Settle(s),
             #[cfg(feature = "bench")]
@@ -711,6 +718,40 @@ impl Job {
                 Step::Line
             }
             #[cfg(feature = "bench")]
+            (Kind::GpsRate(_), DebugAns::GpsRate(r, m)) => {
+                rate_line(&r, &m, self.line, out);
+                if self.line == 4 {
+                    (self.done, self.st) = (1, St::Ask); // the tone's part
+                }
+                self.line += 1;
+                Step::Line
+            }
+            #[cfg(feature = "bench")]
+            (Kind::GpsRate(_), DebugAns::GpsTone(t)) => {
+                put!(out, "  tone: {} blocks, cut {}, weak {}, level {},", t.blocks, t.cuts, t.weak, t.level);
+                wide(b" sxx ", t.line.sxx as i64, out);
+                wide(b" sxy ", t.line.sxy, out);
+                self.st = St::Over;
+                Step::Line
+            }
+            #[cfg(feature = "bench")]
+            (Kind::GpsRate(_), DebugAns::GpsLog { n, dropped, entry }) => {
+                if self.done == 0 && self.line == 0 {
+                    put!(out, "  log: {} minutes with a fix, {} dropped (1/10000 ppm)", n, dropped);
+                    self.line = 1;
+                    self.st = if n == 0 { St::Over } else { St::Have };
+                    return Step::Line;
+                }
+                self.done += 1;
+                self.st = if self.done < n as u16 { St::Ask } else { St::Over };
+                let Some(e) = entry else {
+                    self.st = St::Over;
+                    return Step::Over;
+                };
+                minute_line(&e, out);
+                Step::Line
+            }
+            #[cfg(feature = "bench")]
             (Kind::Gps { id, arg, quiet }, DebugAns::GpsSent { data, n }) => {
                 use ferrite_core::gpspower::{casic, CASIC_MAX, CAS_NMEA, CAS_STANDBY};
                 if self.line == 0 {
@@ -979,6 +1020,66 @@ fn mem_line(addr: u32, d: &[u8], words: bool, out: &mut Line) {
 #[cfg(feature = "bench")]
 fn onoff(on: bool) -> &'static str {
     if on { "on" } else { "off" }
+}
+
+/// Line `k` of `gps rate`'s answer: the bytes, the two lines through their times, the gaps, and what the module said.
+#[cfg(feature = "bench")]
+fn rate_line(r: &ferrite_core::gpsclock::bits::Report, m: &ferrite_core::gpsclock::module::Report, k: u8, out: &mut Line) {
+    match k {
+        0 => put!(
+            out,
+            "  rate {}: {} s, {} bytes, {} runs, longest {}, odd {}, lost {}, slow {}",
+            if r.on { "on" } else { "off" }, r.secs, r.bytes, r.runs, r.longest, r.odd, r.lost, r.slow
+        ),
+        1 | 2 => {
+            let (name, l) = if k == 1 { (&b"  edges:"[..], r.fine) } else { (&b"  interrupts:"[..], r.coarse) };
+            out.push(name);
+            wide(b" sxx ", l.sxx as i64, out);
+            wide(b" sxy ", l.sxy, out);
+            wide(b" sse ", l.sse as i64, out);
+        }
+        3 => {
+            out.push(b"  gaps by eighths of a bit:");
+            r.gaps.iter().for_each(|&g| put!(out, " {}", g));
+        }
+        _ => {
+            put!(out, "  clock: {} reports,", m.navs);
+            wide(b" last ", m.bias as i64, out);
+            wide(b" sum ", m.bias_sum, out);
+            put!(out, " variance {}; taken {}, refused {}", m.facc, m.acks, m.nacks);
+        }
+    }
+}
+
+/// A minute of `gps rate log`.
+#[cfg(feature = "bench")]
+fn minute_line(e: &ferrite_core::gpsclock::minutes::Entry, out: &mut Line) {
+    put!(out, "  {} s:", e.at_s);
+    wide(b" tone ", e.tone as i64, out);
+    put!(out, " +-{},", e.tone_err);
+    wide(b" bits ", e.bits as i64, out);
+    put!(out, " +-{} {},", e.bits_err, if e.edges { "edges" } else { "irq" });
+    wide(b" drift ", e.drift as i64, out);
+    put!(out, " var {} x{},", e.facc, e.navs);
+    wide(b" ", e.temp as i64, out);
+    out.push(b" C/10");
+}
+
+/// A number of up to 64 bits after its name (`gps rate`'s sums).
+#[cfg(feature = "bench")]
+fn wide(name: &[u8], v: i64, out: &mut Line) {
+    let (mut d, mut at, mut v, neg) = ([0u8; 20], 20, v.unsigned_abs(), v < 0);
+    loop {
+        at -= 1;
+        d[at] = b'0' + (v % 10) as u8;
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+    out.push(name);
+    out.push(if neg { b"-" } else { b"" });
+    out.push(&d[at..]);
 }
 
 /// TERM-40: a number, or "normal" for the setting's own.

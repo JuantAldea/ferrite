@@ -80,6 +80,8 @@ impl Radio {
         self.cw_tick(now_ms() as u32); // DEC-25: in every mode, so a mode or a key-up stops it
         self.sq_cal(); // SQL-1
         self.xtrim_step(); // CAL-12
+        #[cfg(feature = "bench")]
+        self.clock_tone_tell();
         #[cfg(feature = "tx")]
         self.vox_poll();
         #[cfg(feature = "tx")]
@@ -634,6 +636,13 @@ impl Radio {
         // 3. The watch turn, on the frequencies the scans just stepped to.
         let asleep = if self.save.asleep() { !self.kept() } else { 0 };
         let cfg = watch::Cfg { set: self.watch_set, active: self.active, freq: self.slots.map(|s| s.freq), muted: self.user_mute, off: self.bcast_off() | asleep | self.user_off, held: self.monitor, prio: self.kept(), aprs: self.aprs_slots, scan: self.range_scans(), steps: (0..SLOTS).fold(0, |m, i| m | (self.scans[i].running() as u8) << i), first: watch::aprs_first(), swap: self.swap, both };
+        // `gps rate` (a bench test): the active slot alone, so its chip stays where it is
+        #[cfg(feature = "bench")]
+        let cfg = if crate::hal::gpsstamp::on() {
+            watch::Cfg { set: cfg.set & 1 << self.active, prio: cfg.prio & 1 << self.active, aprs: 0, ..cfg }
+        } else {
+            cfg
+        };
         let keyed = self.path.keyed().is_some();
         // WATCH-17.5: a chip whose own squelch bit reads open with stock's count running keeps its turn
         self.watcher.rising(rise);
@@ -691,6 +700,11 @@ impl Radio {
             si_on: self.si.mode().is_some(),
         };
         let ferrite_core::audioout::Out { audio_chip, decode_chip } = ferrite_core::audioout::home(&home);
+        // `gps rate` (a bench test): the chip's own tone on PA2 in place of what it receives, and nothing on the speaker
+        #[cfg(feature = "bench")]
+        let clock = self.clock_tone_bench(now);
+        #[cfg(feature = "bench")]
+        let (audio_chip, decode_chip) = if clock.is_some() { (None, clock) } else { (audio_chip, decode_chip) };
         self.tail_chip = decode_chip; // SQL-22
         for n in 0..2u8 {
             if self.tuned[n as usize].is_some() {
@@ -703,6 +717,8 @@ impl Radio {
                 #[cfg(not(feature = "bench"))]
                 let normal = AfOut::Normal;
                 let on = Some(n) == decode_chip && !self.tail_mute[n as usize].1; // SQL-22
+                #[cfg(feature = "bench")]
+                let (on, normal) = if clock.is_some() { (Some(n) == clock, AfOut::Tone) } else { (on, normal) };
                 self.chip(n).af_out(if on { normal } else { AfOut::Mute });
             }
         }
@@ -754,6 +770,8 @@ impl Radio {
         // WATCH-17.5, PWR: a squelch rising keeps the receivers awake too, so a watched slot at Battery Save 2 or 3
         // (a 180 ms window, the active slot's 150 ms turn first) gets to open (the 0.9.5 review)
         let busy = self.live.slots.iter().any(|s| s.squelch_open || s.scanning) || broadcast && others || rise.iter().any(|&r| r);
+        #[cfg(feature = "bench")]
+        let busy = busy || clock.is_some();
         busy
     }
 

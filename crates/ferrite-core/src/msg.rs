@@ -408,6 +408,9 @@ pub enum DspCmd {
     /// TERM-44 (decision 315, a bench test): the receive level meter on (zeroed) or off; the capture runs for it too.
     /// Only a bench build sends it.
     Meter(bool),
+    /// `gps rate` (a bench test): the chip's tone timed (`crate::gpsclock::chip`, afresh) or not; the capture runs for it
+    /// too. Only a bench build sends it.
+    Clock(bool),
     /// PWR-26.9: the APRS slot's squelch (SQL-19) opened or closed: the AFSK decoder captures only while it is
     /// open and for [`SQ_TAIL_MS`] after, so the core rests at 24 MHz between packets.
     Squelch(bool),
@@ -651,6 +654,11 @@ pub enum DebugReq {
     /// the GPS task sends it ([`crate::gpspower::GpsBench`]). `quiet`: a standby with NMEA off first and not on after.
     Gps { id: u8, arg: u16, quiet: bool },
     #[cfg(feature = "bench")]
+    /// `gps rate` (a bench test): the GPS module's bit rate and the BK4829's tone timed with the radio's clock. The GPS
+    /// task answers with [`DebugAns::GpsRate`], the tone's part with [`DebugAns::GpsTone`] and the log with
+    /// [`DebugAns::GpsLog`].
+    GpsRate(crate::gpsclock::bench::Ask),
+    #[cfg(feature = "bench")]
     /// TERM-41 (a bench test, the power bench): Battery Save's cycle overridden (`Some(Some)`), back to the level
     /// (`Some(None)`), or only asked (`None`). The Radio task answers with [`DebugAns::Save`].
     Save(Option<Option<crate::rxsleep::Cycle>>),
@@ -857,6 +865,15 @@ pub enum DebugAns {
     /// TERM-36: the CASIC sentence went to the module; the first TXT sentence it sent back within
     /// [`GPS_REPLY_MS`] (from `$` to the checksum), `n` 0 for none.
     GpsSent { data: [u8; GGA_MAX], n: u8 },
+    #[cfg(feature = "bench")]
+    /// `gps rate`: what was measured since it was turned on, and what the module said.
+    GpsRate(crate::gpsclock::bits::Report, crate::gpsclock::module::Report),
+    #[cfg(feature = "bench")]
+    /// `gps rate`: the tone's part.
+    GpsTone(crate::gpsclock::chip::Report),
+    #[cfg(feature = "bench")]
+    /// `gps rate log`: how many minutes it has and dropped, and the one asked for.
+    GpsLog { n: u8, dropped: u16, entry: Option<crate::gpsclock::minutes::Entry> },
     #[cfg(feature = "bench")]
     /// TERM-40: the display's bench state now.
     Lcd(LcdBench),

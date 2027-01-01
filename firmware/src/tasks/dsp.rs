@@ -399,6 +399,22 @@ pub fn meter_report() -> ferrite_core::rxmeter::Report {
     METER.lock(|m| m.get())
 }
 
+/// `gps rate` (a bench test): the tone's blocks for the GPS task, 0.6 s of them (it looks every 50 ms).
+#[cfg(feature = "bench")]
+pub static TONE: embassy_sync::channel::Channel<M, ferrite_core::gpsclock::chip::Block, 32> = embassy_sync::channel::Channel::new();
+
+/// A capture half mixed with the tone, in a frame of its own as [`meter_half`]. A block there is no room for is lost,
+/// and its number shows it.
+#[cfg(feature = "bench")]
+#[inline(never)]
+fn tone_half(t: &mut ferrite_core::gpsclock::chip::Mix, base: usize) {
+    for s in &audio::ADC_BUF[base..base + BLOCK_IN] {
+        if let Some(b) = t.push(s.load(Relaxed)) {
+            let _ = TONE.try_send(b);
+        }
+    }
+}
+
 /// Decision 316: the decimator for the listening mode: the data path (flat to 8 kHz) under the bench's raw stream
 /// (LINK-13.9), the decoders' own otherwise. The decoders take the same samples.
 fn decim(listen: u8) -> Decim {
@@ -560,9 +576,13 @@ pub async fn task() {
     let mut lvl = (0u16, 0u16);
     let mut halves = 0u32;
     // TERM-44 (decision 315): the bench's receive level meter, on ADC1's 48 kHz samples ahead of `dec`
+    #[cfg_attr(not(feature = "bench"), allow(unused_mut))]
     let mut meter_on = false;
     #[cfg(feature = "bench")]
     let mut meter: Option<ferrite_core::rxmeter::Meter> = None;
+    // `gps rate`: the chip's tone timed, likewise on the 48 kHz samples
+    #[cfg(feature = "bench")]
+    let mut tone: Option<ferrite_core::gpsclock::chip::Mix> = None;
     // PWR-26.9: the APRS slot's squelch (the Radio task's), and the halves left of the capture's tail once it shut
     let (mut sq, mut tail) = (false, 0u32);
     let mut sq_at: Option<embassy_time::Instant> = None;
@@ -586,7 +606,7 @@ pub async fn task() {
         };
         match select4(DSP.receive(), half, select(AFSK_TX.go.wait(), SSTV_TX.wait()), test).await {
             Either4::First(DspCmd::SstvForce(vis)) => slot.sstv_force(vis, sstv_found),
-            Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_) | DspCmd::Cw(_))) => {
+            Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Clock(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_) | DspCmd::Cw(_))) => {
                 match cmd {
                     DspCmd::Sstv(on) => sstv = on,
                     DspCmd::Acars(on) => acars = on,
@@ -599,12 +619,15 @@ pub async fn task() {
                         }
                         listen = mode;
                     }
+                    #[cfg(feature = "bench")]
                     DspCmd::Meter(on) => {
-                        meter_on = on && cfg!(feature = "bench");
-                        #[cfg(feature = "bench")]
-                        {
-                            meter = on.then_some(ferrite_core::rxmeter::FRESH);
-                        }
+                        meter = on.then_some(ferrite_core::rxmeter::FRESH);
+                        meter_on = on || tone.is_some();
+                    }
+                    #[cfg(feature = "bench")]
+                    DspCmd::Clock(on) => {
+                        tone = on.then_some(ferrite_core::gpsclock::chip::FRESH);
+                        meter_on = on || meter.is_some();
                     }
                     DspCmd::Squelch(open) => {
                         if sq && !open {
@@ -713,6 +736,10 @@ pub async fn task() {
                 #[cfg(feature = "bench")]
                 if let Some(m) = &mut meter {
                     meter_half(m, base);
+                }
+                #[cfg(feature = "bench")]
+                if let Some(t) = &mut tone {
+                    tone_half(t, base);
                 }
                 if clips != 0 {
                     AUDIO_CLIPS.fetch_add(clips, Relaxed);

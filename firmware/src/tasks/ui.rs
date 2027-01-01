@@ -1116,6 +1116,8 @@ pub async fn task() {
                     #[cfg(feature = "bench")]
                     ferrite_core::msg::DebugReq::Gps { id, arg, quiet } => crate::chan::GPS_SEND.signal((id, arg, quiet)),
                     #[cfg(feature = "bench")]
+                    ferrite_core::msg::DebugReq::GpsRate(ask) => crate::chan::GPS_RATE.signal(ask),
+                    #[cfg(feature = "bench")]
                     ferrite_core::msg::DebugReq::Linkz => ports.debug_answer(ferrite_core::msg::DebugAns::Linkz(linkz_bench())),
                     #[cfg(feature = "bench")]
                     ferrite_core::msg::DebugReq::BtStat { baud, pace } => {
@@ -1353,6 +1355,11 @@ pub async fn task() {
         }
         if audio || crate::hal::clock::AUDIO_WAITING.load(Relaxed) != 0 {
             why |= ferrite_core::clocktree::why::AUDIO;
+        }
+        // `gps rate` (a bench test) times bytes with the timers at the normal speed
+        #[cfg(feature = "bench")]
+        if crate::hal::gpsstamp::on() {
+            why |= ferrite_core::clocktree::why::LINK;
         }
         // PWR-26.1: the panel just woke (a key, or a signal with 0 7 4 4's wake on receive): its whole redraw at full
         // speed (at 24 MHz it took 880 ms on black, Nov 4, 2026)

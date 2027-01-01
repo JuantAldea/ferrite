@@ -55,6 +55,8 @@
   |   gps nmea off   on      bench test: CAS03, all NMEA off (RAM only); on: Ferrite's set
   |   gps standby 60         bench test: CAS12, the module asleep 60 s (cable log)
   |   gps standby 60 quiet   bench test: NMEA off, CAS12; NMEA on after the wake or 63 s
+  |   gps rate on  off  log  bench test: the module's bit rate and the chip's tone, by the
+  |                          radio's clock, logged each minute with a fix; gps rate
   |   mic                    bench test: 32 ms of the mic tap (PA0) at 8 kHz, summed up
   |   txtest 4fsk|sweep|afsk [voice|flat|data] [10-150]   bench test: that signal
   |                          at that % on the next PTT key-up until release (tx builds)
@@ -117,6 +119,8 @@
   |   gps nmea off   on      bench test: CAS03, all NMEA off (RAM only); on: Ferrite's set
   |   gps standby 60         bench test: CAS12, the module asleep 60 s (cable log)
   |   gps standby 60 quiet   bench test: NMEA off, CAS12; NMEA on after the wake or 63 s
+  |   gps rate on  off  log  bench test: the module's bit rate and the chip's tone, by the
+  |                          radio's clock, logged each minute with a fix; gps rate
   |   mic                    bench test: 32 ms of the mic tap (PA0) at 8 kHz, summed up
   |   txtest 4fsk|sweep|afsk [voice|flat|data] [10-150]   bench test: that signal
   |                          at that % on the next PTT key-up until release (tx builds)
@@ -179,6 +183,8 @@
   |   gps nmea off   on      bench test: CAS03, all NMEA off (RAM only); on: Ferrite's set
   |   gps standby 60         bench test: CAS12, the module asleep 60 s (cable log)
   |   gps standby 60 quiet   bench test: NMEA off, CAS12; NMEA on after the wake or 63 s
+  |   gps rate on  off  log  bench test: the module's bit rate and the chip's tone, by the
+  |                          radio's clock, logged each minute with a fix; gps rate
   |   mic                    bench test: 32 ms of the mic tap (PA0) at 8 kHz, summed up
   |   txtest 4fsk|sweep|afsk [voice|flat|data] [10-150]   bench test: that signal
   |                          at that % on the next PTT key-up until release (tx builds)
@@ -933,7 +939,7 @@
   debug job
 > gps frob
   writes true
-  ! gps, gps query [0|1|2|4|6] (CAS06), gps nmea off|on (CAS03), gps standby N [quiet] (1-65535 s)
+  ! gps, gps query [0|1|2|4|6], nmea off|on, standby N [quiet] (1-65535 s), rate [on|off|log]
 > sat
   writes false
   list Sats

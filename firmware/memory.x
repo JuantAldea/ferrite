@@ -158,6 +158,20 @@ SECTIONS
     *(.text.*12ferrite_core3sat*);
     *(.text.*7ferrite3sat*);
     *(.text.*8gpspower*);
+    /* The clock measured against GPS (the bench's `gps rate`): the GPS task's sums; the UART interrupt's
+     * part and the DSP task's are inlined there, in the fast flash. */
+    *(.text.*8gpsclock*);
+    *(.text.*8gpsstamp*);
+    /* Double-precision maths, which this core has none of, and f32 to 64 bits: only those sums use it, about once a
+     * second. Should an interrupt come to, tools/slowcheck.py says so: take these lines out then. */
+    *(.text.*17compiler_builtins5float*df*);
+    *(.text.*17compiler_builtins5float*f64*);
+    *(.text.*17compiler_builtins5float3cmp3cmpd*);
+    *(.text.*17compiler_builtins5float3cmp*aeabi_d*);
+    *(.text.*17compiler_builtins5float*fixsfdi*);
+    *(.text.__aeabi_d*);
+    *(.text.__aeabi_*2d);
+    *(.text.__aeabi_f2lz);
     *(.text.*7ferrite5debug3gga*);
     /* Helpers only the UI task uses: the SSB patch check's SHA-256, `str` search (entry::commit) and UTF-8
      * checks, the frequency formatter. */

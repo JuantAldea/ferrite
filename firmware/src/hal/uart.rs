@@ -342,6 +342,10 @@ pub fn isr(id: usize) {
         }
         }
     }
+    #[cfg(feature = "bench")]
+    if id == crate::report::UART_GPS && sts & USART_STS_RDBF != 0 {
+        super::gpsstamp::note();
+    }
     take_rx(id, base, sts);
 }
 

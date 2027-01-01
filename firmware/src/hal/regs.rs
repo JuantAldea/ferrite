@@ -51,6 +51,9 @@ pub const IOMUX_SWJTAG_SWD_ONLY: u32 = 2 << 24; // JTAG off (frees PB3, PB4, PA1
 /// TMR2_MUX (bits 9-8): 01 = CH1/EXT on PA15, CH2 on PB3, CH3 PA2, CH4 PA3 (RM_AT32F403A_407 V2.07, 7.4.2 IOMUX_REMAP).
 pub const IOMUX_TMR2_MUX_MASK: u32 = 3 << 8;
 pub const IOMUX_TMR2_MUX_PB3: u32 = 1 << 8;
+/// TMR2_MUX 11: CH2 still on PB3, CH3 on PB10 and CH4 on PB11 (`gpsstamp`).
+#[cfg(feature = "bench")]
+pub const IOMUX_TMR2_MUX_PB3_PB11: u32 = 3 << 8;
 
 // USART / UART
 pub const USART1: u32 = 0x4001_3800;

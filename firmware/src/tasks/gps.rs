@@ -26,6 +26,9 @@
 //! - **Slow flash** (memory.x, since Oct 13, 2026): the task and the parser run from the slow part. It is thread mode,
 //!   the UART interrupt (fast) fills the ring, and NMEA at 9600 bd is under 1 KB/s.
 
+#[cfg(feature = "bench")]
+mod timing;
+
 use crate::board::GPS_PWR_N;
 use crate::chan::{GPS_CFG, GPS_DEMAND, GPS_PHASE, POSITION, RF_BUSY_KEYED, RF_BUSY_RX, RF_STATE, SKY};
 use crate::hal::gpio::{pin, Mode, GPIOB};
@@ -42,6 +45,8 @@ use ferrite_core::gpspower::{casic, set_off, shown, GpsDemand, GpsManager, GpsOu
 use ferrite_core::msg::{DebugAns, GGA_MAX, GPS_REPLY_MS};
 use ferrite_core::msg::{GpsFix, GpsSky};
 use ferrite_radio::gps::GpsPower;
+#[cfg(feature = "bench")]
+use timing::Timing;
 
 /// The ATGM336H's default rate.
 const BAUD: u32 = 9600;
@@ -92,7 +97,7 @@ fn send_casic(id: u8, arg: u16) {
 /// [`GPS_REPLY_MS`] is its answer (`Query` keeps the wait).
 #[cfg(feature = "bench")]
 #[inline(never)] // in .slow_text (memory.x)
-fn term_send(bench: &mut GpsBench, set: &mut NmeaSet, (id, arg, quiet): (u8, u16, bool), powered: bool, keyed: bool, now: u32) -> Option<Query> {
+fn term_send(bench: &mut GpsBench, set: &mut NmeaSet, (id, arg, quiet): (u8, u16, bool), powered: bool, keyed: bool, rate: bool, now: u32) -> Option<Query> {
     let refuse = |why| {
         crate::bringup::linef(|l| {
             let _ = ufmt::uwrite!(l, "gps: bench: refused: {}", why);
@@ -106,6 +111,9 @@ fn term_send(bench: &mut GpsBench, set: &mut NmeaSet, (id, arg, quiet): (u8, u16
     }
     if keyed {
         return refuse("transmitting: PB10 is held low (GPS-22)");
+    }
+    if rate {
+        return refuse("the bit rate test holds the module: gps rate off first");
     }
     match bench.command(id, arg, quiet, now) {
         Err(why) => refuse(why),
@@ -195,6 +203,8 @@ pub async fn task() {
     let mut query: Option<Query> = None;
     #[cfg(feature = "bench")]
     let mut bench = GpsBench::new();
+    #[cfg(feature = "bench")]
+    let mut timing = Timing::new();
     // The cable log (TERM-28): sentences and bytes from the module per 5 s while powered, and the fix.
     let (mut sentences, mut bytes, mut log_at) = (0u32, 0u32, 0u32);
     loop {
@@ -211,7 +221,7 @@ pub async fn task() {
         // GPS-26: the manager's look (standby, wake byte, power cycle); nothing sent while keyed (GPS-32). Held
         // during the terminal's bench test (TERM-36): the module stays powered and gets nothing of the manager's.
         #[cfg(feature = "bench")]
-        let held = bench.holds();
+        let held = bench.holds() || timing.holds();
         #[cfg(not(feature = "bench"))]
         let held = false;
         let (m, woke) = if held {
@@ -228,6 +238,9 @@ pub async fn task() {
         if crate::chan::PB10_FORCED.swap(false, Relaxed) {
             power.forced_low();
         }
+        // `gps rate` powers the module itself (a bench test)
+        #[cfg(feature = "bench")]
+        let cfg = GpsCfg { on: cfg.on || timing.holds(), ..cfg };
         let out = power.step(now, cfg.on && m.power, cfg.powered(rx, keyed), keyed);
         #[cfg(feature = "bench")]
         if out.pb10_low == Some(true) && bench.in_standby() {
@@ -266,6 +279,7 @@ pub async fn task() {
                         crate::bringup::line(b"gps: bench: test over (power off: the module's RAM settings are gone)");
                     }
                     bench.off();
+                    timing.power(false, now);
                 }
                 nmea.reset();
                 // GPS on but powered off for a while (GPS-4, the power cycle): the last fix stays, with its age.
@@ -274,16 +288,26 @@ pub async fn task() {
                 last_state = (false, 0);
             } else {
                 tx.send(GpsFix { on: true, at_ms: now, ..GpsFix::default() });
+                #[cfg(feature = "bench")]
+                timing.power(true, now);
             }
         }
         #[cfg(feature = "bench")]
         if let Some(c) = crate::chan::GPS_SEND.try_take() {
-            query = term_send(&mut bench, &mut set, c, powered, keyed, now);
+            query = term_send(&mut bench, &mut set, c, powered, keyed, timing.holds(), now);
+        }
+        #[cfg(feature = "bench")]
+        if let Some(s) = crate::chan::GPS_RATE.try_take() {
+            timing.command(s, bench.holds(), now);
+        }
+        #[cfg(feature = "bench")]
+        if powered {
+            timing.look(&mut set, nmea.has_fix(), keyed, now);
         }
         // TERM-36.4: a bench command taken just now holds the module from here on, this pass included (the NMEA set
         // below used to go right after a quiet standby's NMEA off).
         #[cfg(feature = "bench")]
-        let held = held || bench.holds();
+        let held = held || bench.holds() || timing.holds();
         // A quiet standby's CAS12 and its NMEA on at the latest (TERM-36); not while keyed (PB10 low).
         #[cfg(feature = "bench")]
         if powered && !keyed {
@@ -308,6 +332,8 @@ pub async fn task() {
         while let Some(c) = uart::getc(UART_GPS) {
             if powered {
                 bytes += 1;
+                #[cfg(feature = "bench")]
+                timing.byte(c);
                 let done = nmea.feed(c);
                 if done && nmea.last_is_gga() {
                     keep_gga(&nmea, now);

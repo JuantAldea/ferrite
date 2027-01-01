@@ -1696,7 +1696,7 @@ pub fn writes(line: &[u8]) -> bool {
     let reads = [&b"get"[..], b"choices", b"help", b"?", b"dump", b"mem", b"mem32", b"gpio", b"mic", b"af"].iter().any(|r| same(c, r));
     // TERM-36: `gps` and `gps query` only read; `gps standby` puts the module to sleep.
     let second = line.split(|b| b.is_ascii_whitespace()).filter(|x| !x.is_empty()).nth(1);
-    let reads = reads || same(c, b"gps") && second.is_none_or(|w| same(w, b"query"));
+    let reads = reads || same(c, b"gps") && second.is_none_or(|w| same(w, b"query") || same(w, b"rate") && (rest == 1 || rest == 2 && line.split(|b| b.is_ascii_whitespace()).filter(|x| !x.is_empty()).nth(2).is_some_and(|w| same(w, b"log"))));
     let shows = [&b"ch"[..], b"zone", b"preset", b"quick"].iter().any(|r| same(c, r)) && rest <= 1 || [&b"home"[..], b"rx", b"txtest"].iter().any(|r| same(c, r)) && rest == 0;
     // `bk settle` alone only shows the waits (TERM-31).
     let shows = shows || same(c, b"slot") && rest <= 1; // TERM-35: `slot`, `slot A`
@@ -2712,7 +2712,7 @@ fn gps(t: &mut Toks) -> Result<Done, No> {
 #[cfg(feature = "bench")]
 fn gps(t: &mut Toks) -> Result<Done, No> {
     use ferrite_core::gpspower::{casic_refused, CAS_NMEA, CAS_QUERY, CAS_STANDBY};
-    const USAGE: Txt = txt!("gps, gps query [0|1|2|4|6] (CAS06), gps nmea off|on (CAS03), gps standby N [quiet] (1-65535 s)");
+    const USAGE: Txt = txt!("gps, gps query [0|1|2|4|6], nmea off|on, standby N [quiet] (1-65535 s), rate [on|off|log]");
     let mut quiet = false;
     let (id, arg) = match t.next()? {
         None => return Ok(Done::Debug(Job::new(Kind::Gga))),
@@ -2737,6 +2737,21 @@ fn gps(t: &mut Toks) -> Result<Done, No> {
                 _ => return Err(t.say_t(USAGE)),
             }
             (CAS_STANDBY, n)
+        }
+        // the module's bit rate and the chip's tone by the radio's clock (`ferrite_core::gpsclock`)
+        Some(Tok::Word(w)) if same(w, b"rate") => {
+            use ferrite_core::gpsclock::bench::Ask;
+            let ask = match t.next()? {
+                None => Ask::Show,
+                Some(Tok::Word(o)) if same(o, b"on") => Ask::Set(true),
+                Some(Tok::Word(o)) if same(o, b"off") => Ask::Set(false),
+                Some(Tok::Word(o)) if same(o, b"log") => Ask::Log(0),
+                _ => return Err(t.say_t(USAGE)),
+            };
+            if t.next()?.is_some() {
+                return Err(t.say_t(USAGE));
+            }
+            return Ok(Done::Debug(Job::new(Kind::GpsRate(ask))));
         }
         _ => return Err(t.say_t(USAGE)),
     };
@@ -3068,7 +3083,7 @@ static HELP: [Txt; 24] = [
 ];
 /// TERM-38: the bench commands' help in a bench build, or where they are in a user build.
 #[cfg(feature = "bench")]
-static HELP_BENCH: [Txt; 31] = [
+static HELP_BENCH: [Txt; 33] = [
     txt!(""),
     txt!("Bench builds only (bring-up, tx-bench; hex addresses, registers and values; Esc stops):"),
     txt!("  mem 20000000 64        bytes of MCU memory (flash, RAM)"),
@@ -3087,6 +3102,8 @@ static HELP_BENCH: [Txt; 31] = [
     txt!("  gps nmea off   on      bench test: CAS03, all NMEA off (RAM only); on: Ferrite's set"),
     txt!("  gps standby 60         bench test: CAS12, the module asleep 60 s (cable log)"),
     txt!("  gps standby 60 quiet   bench test: NMEA off, CAS12; NMEA on after the wake or 63 s"),
+    txt!("  gps rate on  off  log  bench test: the module's bit rate and the chip's tone, by the"),
+    txt!("                         radio's clock, logged each minute with a fix; gps rate"),
     txt!("  mic                    bench test: 32 ms of the mic tap (PA0) at 8 kHz, summed up"),
     txt!("  txtest 4fsk|sweep|afsk [voice|flat|data] [10-150]   bench test: that signal"),
     txt!("                         at that % on the next PTT key-up until release (tx builds)"),

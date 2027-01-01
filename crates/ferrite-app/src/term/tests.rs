@@ -1139,6 +1139,34 @@ fn regs(r: DebugReq) -> DebugAns {
             data[..s.len()].copy_from_slice(s);
             DebugAns::GpsSent { data, n: s.len() as u8 }
         }
+        #[cfg(feature = "bench")]
+        // An hour's sums, and a module whose crystal is half a ppm off.
+        DebugReq::GpsRate(ferrite_core::gpsclock::bench::Ask::Log(i)) => {
+            use ferrite_core::gpsclock::minutes::Entry;
+            let e = Entry { at_s: 120, navs: 60, drift: -150_250, facc: 900, tone: 20_432, tone_err: 35, bits: -15_623_456, bits_err: 120, edges: true, temp: 245 };
+            DebugAns::GpsLog { n: 3, dropped: 1, entry: (i < 3).then_some(Entry { at_s: 120 + 60 * i as u16, edges: i != 1, ..e }) }
+        }
+        #[cfg(feature = "bench")]
+        DebugReq::GpsRate(ferrite_core::gpsclock::bench::Ask::Tone) => {
+            let line = ferrite_core::gpsclock::line::Line { sxx: 900_000_000, sxy: 1_060_000_000_000, sse: 7 };
+            DebugAns::GpsTone(ferrite_core::gpsclock::chip::Report { line, blocks: 180_000, cuts: 2, weak: 1, level: 655 })
+        }
+        #[cfg(feature = "bench")]
+        DebugReq::GpsRate(ask) => {
+            use ferrite_core::gpsclock::{bench::Ask, bits, line::Line, module};
+            let bits = bits::Report {
+                on: ask != Ask::Set(false),
+                secs: 3600,
+                bytes: 2_000_000,
+                runs: 3600,
+                longest: 540,
+                gaps: [9, 0, 0, 0, 0, 0, 0, 4],
+                fine: Line { sxx: 7_500_000_000_000, sxy: -46_875_000_000, sse: 1_000_000 },
+                coarse: Line { sxx: 7_500_000_000_000, sxy: -46_000_000_000, sse: 900_000_000_000 },
+                ..bits::Report::default()
+            };
+            DebugAns::GpsRate(bits, module::Report { navs: 3600, bias: -150_250, bias_sum: -540_000_000, facc: 900, acks: 2, nacks: 0 })
+        }
     }
 }
 
@@ -1393,6 +1421,59 @@ fn terminal_gps_casic() {
     }
     assert!(!super::cmd::writes(b"gps query 1"));
     assert!(super::cmd::writes(b"gps standby 60"));
+}
+
+#[cfg(feature = "bench")]
+/// `gps rate on|off` starts and ends the measurement, `gps rate` only shows it: what the computer reads, in six lines.
+#[test]
+fn terminal_gps_rate() {
+    use ferrite_core::gpsclock::bench::Ask;
+    for (c, want) in [("gps rate on", Ask::Set(true)), ("gps rate", Ask::Show), ("gps rate off", Ask::Set(false))] {
+        let mut r = Rig::main();
+        r.cmd(c);
+        assert_eq!(r.serve(12, regs), vec![DebugReq::GpsRate(want), DebugReq::GpsRate(Ask::Tone)], "{c}");
+        let raw = r.raw();
+        for line in [
+            if want == Ask::Set(false) { "  rate off: 3600 s, 2000000 bytes, 3600 runs, longest 540, odd 0, lost 0, slow 0" } else { "  rate on: 3600 s," },
+            "  edges: sxx 7500000000000 sxy -46875000000 sse 1000000",
+            "  interrupts: sxx 7500000000000 sxy -46000000000 sse 900000000000",
+            "  gaps by eighths of a bit: 9 0 0 0 0 0 0 4",
+            "  tone: 180000 blocks, cut 2, weak 1, level 655, sxx 900000000 sxy 1060000000000",
+            "  clock: 3600 reports, last -150250 sum -540000000 variance 900; taken 2, refused 0",
+        ] {
+            assert!(raw.contains(line), "{c}: {line}: {raw}");
+        }
+        assert_eq!(super::cmd::writes(c.as_bytes()), want != Ask::Show, "{c}");
+    }
+    for bad in ["gps rate 1", "gps rate on off", "gps rate log 2"] {
+        let mut r = Rig::main();
+        r.cmd(bad);
+        assert!(r.serve(4, regs).is_empty(), "{bad}");
+    }
+}
+
+#[cfg(feature = "bench")]
+/// `gps rate log`: each minute asked for and shown, and a log with none.
+#[test]
+fn terminal_gps_rate_log() {
+    use ferrite_core::gpsclock::bench::Ask;
+    let mut r = Rig::main();
+    r.cmd("gps rate log");
+    assert_eq!(r.serve(20, regs), [0, 1, 2].map(|i| DebugReq::GpsRate(Ask::Log(i))));
+    let raw = r.raw();
+    for line in [
+        "  log: 3 minutes with a fix, 1 dropped (1/10000 ppm)",
+        "  120 s: tone 20432 +-35, bits -15623456 +-120 edges, drift -150250 var 900 x60, 245 C/10",
+        "  180 s: tone 20432 +-35, bits -15623456 +-120 irq, drift",
+        "  240 s: tone",
+    ] {
+        assert!(raw.contains(line), "{line}: {raw}");
+    }
+    assert!(!super::cmd::writes(b"gps rate log") && super::cmd::writes(b"gps rate log 2"));
+    let mut r = Rig::main();
+    r.cmd("gps rate log");
+    assert_eq!(r.serve(8, |_| DebugAns::GpsLog { n: 0, dropped: 4, entry: None }).len(), 1);
+    assert!(r.raw().contains("log: 0 minutes with a fix, 4 dropped"));
 }
 
 fn gga(s: &[u8], age_s: u32) -> DebugAns {

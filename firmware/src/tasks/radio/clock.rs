@@ -9,6 +9,9 @@
 //! None of it is in a hurry, a reading every 10 ms: this file and `ferrite_core::tetra` run from the slow flash (memory.x
 //! has this module's name), [`Slow`] keeping the two that wait out of their callers, which are fast.
 
+#[cfg(feature = "bench")]
+pub(super) mod gps;
+
 use super::*;
 use ferrite_core::tetra::{Do, Job, Run};
 
