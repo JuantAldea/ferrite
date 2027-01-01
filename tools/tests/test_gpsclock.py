@@ -125,6 +125,20 @@ class Rate(unittest.TestCase):
             with self.assertRaises(ValueError):
                 g.parse_log(bad)
 
+    def test_the_run_outside(self):
+        """ferrite-core's gpsclock.rs reads the same file: both find the same error, minute by minute. Without the SDRs' figure
+        the 16.369 MHz divider with the drift counted plus is the only steady one near 0."""
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "crates", "ferrite-core", "tests", "gps", "outside.txt")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        log, dropped = g.parse_log(text[text.index("  log:"):text.index("sums:")])
+        sums = [float(n) for n in text[text.index("sums:") + 5:].split()]
+        self.assertEqual((len(log), dropped, len(sums)), (16, 0, 16))
+        best = min((v for v in g.verdict(log) if v["spread"] < 0.01), key=lambda v: abs(v["ppm"]))
+        self.assertEqual((best["mhz"], best["n"], best["sense"]), (16.369, 1705, 1))
+        np.testing.assert_allclose(best["each"], sums, atol=0.0001)
+        self.assertAlmostEqual(best["ppm"], 0.0895, delta=0.0002)
+
     def test_the_whole_chain(self):
         """Three crystals with errors of their own, two of them drifting as they warm up: the 26 MHz one's comes back
         out by the right divider, and the right sense of the module's drift is the steady one without being told."""

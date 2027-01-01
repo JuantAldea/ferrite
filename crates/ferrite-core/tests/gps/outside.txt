@@ -1,0 +1,21 @@
+# What `gps rate log` gave on an RT-950 Pro outside, Jan 1, 2027, with its crystal trim at 0 and no factory trim. Two SDR
+# receivers set by commercial stations say its 26 MHz crystal is 0.09 ppm fast. tools/tests/test_gpsclock.py and
+# ferrite-core's gpsclock.rs both read this file and must both find `sums`: each minute's error, ppm.
+  log: 16 minutes with a fix, 0 dropped (1/10000 ppm)
+  863 s: tone 15351 +-40, bits -625008 +-1 edges, drift -12311 var 421 x60, 262 C/10
+  923 s: tone 14783 +-50, bits -624517 +-1 edges, drift -12763 var 115 x60, 261 C/10
+  983 s: tone 13809 +-35, bits -623368 +-1 edges, drift -13778 var 231 x60, 257 C/10
+  1043 s: tone 12550 +-35, bits -622094 +-1 edges, drift -14911 var 810 x60, 253 C/10
+  1103 s: tone 11324 +-35, bits -620788 +-1 edges, drift -15968 var 346 x60, 251 C/10
+  1163 s: tone 9970 +-34, bits -619488 +-1 edges, drift -16988 var 495 x60, 249 C/10
+  1224 s: tone 8809 +-41, bits -618239 +-1 edges, drift -17902 var 83 x60, 245 C/10
+  1284 s: tone 7672 +-33, bits -617034 +-1 edges, drift -18688 var 1682 x60, 241 C/10
+  1344 s: tone 6517 +-35, bits -615874 +-1 edges, drift -19495 var 767 x60, 237 C/10
+  1404 s: tone 5479 +-34, bits -614777 +-1 edges, drift -20219 var 151 x60, 235 C/10
+  1464 s: tone 4495 +-35, bits -613765 +-1 edges, drift -20983 var 289 x60, 233 C/10
+  1524 s: tone 3509 +-35, bits -612777 +-1 edges, drift -21596 var 73 x60, 232 C/10
+  1584 s: tone 2606 +-36, bits -611855 +-1 edges, drift -22472 var 198 x60, 228 C/10
+  1644 s: tone 1792 +-37, bits -610991 +-1 edges, drift -23179 var 215 x60, 226 C/10
+  1704 s: tone 976 +-33, bits -610168 +-1 edges, drift -23772 var 41 x60, 222 C/10
+  1764 s: tone 221 +-38, bits -609398 +-1 edges, drift -24253 var 702 x60, 222 C/10
+sums: +0.0843 +0.0751 +0.0892 +0.0869 +0.0914 +0.0826 +0.0884 +0.0926 +0.0904 +0.0939 +0.0941 +0.0923 +0.0913 +0.0939 +0.0927 +0.0926
