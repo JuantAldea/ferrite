@@ -182,6 +182,27 @@ fn setup_pages_match_their_goldens() {
     assert!(failures.is_empty(), "{} of {pages} setup pages changed:\n{}", failures.len(), failures.join("\n"));
 }
 
+/// The crystal trim measured (MENU 0 9 9 4, OK) with a clock 1.81 ppm fast: the signals as they are found, the
+/// stations being measured, the result, and the second look once the trim is set. The jump list reaches only the
+/// trim by hand.
+#[test]
+fn crystal_trim_pages_match_their_goldens() {
+    use ferrite_core::keys::Key;
+    let mut r = Radio::new();
+    let mut failures = Vec::new();
+    r.menu("0 9 9 4").press(Key::Menu).wait(16_000).expect_text("Looking: ").expect_text("Signal");
+    failures.extend(check("crystal-looking", &r.sim.screen_rgb()));
+    r.wait(50_000).expect_text("Round 1 of 2");
+    failures.extend(check("crystal-measuring", &r.sim.screen_rgb()));
+    r.wait(70_000).expect_text("Trim -1.8 (0.0 now)");
+    failures.extend(check("crystal-result", &r.sim.screen_rgb()));
+    r.press(Key::Menu).wait(25_000).expect_text("Check ").expect_text("Moved -1.");
+    failures.extend(check("crystal-again", &r.sim.screen_rgb()));
+    r.wait(35_000).expect_text("The trim works");
+    failures.extend(check("crystal-works", &r.sim.screen_rgb()));
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// Every screen as reviewed, pixel for pixel: the goldens hold the approved look, so a change to the fonts and
 /// sizes (DISP-6), the corners (DISP-19) or the centring of text in boxes (DISP-20) fails here until it is
 /// reviewed and blessed.
